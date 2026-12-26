@@ -46,7 +46,7 @@ const MyProjects = () => {
                     <Link to="/" className="btn btn-saffron">Build your first site</Link>
                 </div>
             ) : (
-                <div className="grid gap-x-10 gap-y-14 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="grid grid-cols-1 gap-x-10 gap-y-14 sm:grid-cols-2 lg:grid-cols-3">
                     {projects.map((project) => (
                         <Tapestry key={project.id} to={`/projects/${project.id}`} title={project.name} source={project.hasCode ? `/api/project/preview/${project.id}` : null}>
                             <div className="flex items-center gap-3 text-haze">

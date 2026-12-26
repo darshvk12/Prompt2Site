@@ -107,7 +107,7 @@ const Home = () => {
                         <h2 id="made" className="display text-[clamp(2.2rem,5vw,4.5rem)]">Made here lately</h2>
                         <Link to="/community" className="btn btn-line">See all</Link>
                     </div>
-                    <div className="grid gap-x-10 gap-y-14 sm:grid-cols-2 lg:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-x-10 gap-y-14 sm:grid-cols-2 lg:grid-cols-3">
                         {published.map((project) => (
                             <Tapestry key={project.id} to={`/view/${project.id}`} title={project.name} source={`/api/project/published/${project.id}`}>
                                 <p className="text-haze">by {project.user?.name}</p>

@@ -38,7 +38,7 @@ const Community = () => {
                 </label>
             </div>
             {found.length === 0 && <p className="text-xl text-haze">{projects.length ? 'No site matches that.' : 'Nothing published yet. Yours could be the first.'}</p>}
-            <div className="grid gap-x-10 gap-y-14 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-x-10 gap-y-14 sm:grid-cols-2 lg:grid-cols-3">
                 {found.map((project) => (
                     <Tapestry key={project.id} to={`/view/${project.id}`} title={project.name} source={`/api/project/published/${project.id}`}>
                         <div className="flex items-center justify-between gap-3 text-haze">
