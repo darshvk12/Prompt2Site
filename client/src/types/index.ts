@@ -1,37 +1,62 @@
-export interface User {
-    id: string;
-    email: string;
-    fullName?: string;
-    imageUrl?: string;
-    name?: string;
-    image?: string;
-}
-
 export interface Message {
-    id: string;
-    role: 'user' | 'assistant' | 'system' | string;
-    content: string;
-    timestamp: string;
+    id: string
+    role: 'user' | 'assistant'
+    content: string
+    timestamp: string
 }
 
 export interface Version {
-    id: string;
-    timestamp: string;
-    code: string;
+    id: string
+    description: string | null
+    timestamp: string
 }
 
-export interface Project {
-    id: string;
-    name: string;
-    initial_prompt: string;
-    current_code: string;
-    createdAt: string;
-    updatedAt: string;
-    userId: string;
-    user?: User;
-    isPublished?: boolean;
-    versionId?: string;
-    conversation: Message[];
-    versions: Version[];
-    current_version_index: string;
+export interface ProjectSummary {
+    id: string
+    name: string
+    initial_prompt: string
+    createdAt: string
+    isPublished?: boolean
+    hasCode?: boolean
+    user?: { name: string }
+}
+
+export interface Project extends ProjectSummary {
+    current_code: string | null
+    current_version_index: string
+    isPublished: boolean
+    conversation: Message[]
+    versions: Version[]
+}
+
+export type Phase = 'planning' | 'writing' | 'editing' | 'finishing' | 'done' | 'failed'
+
+export interface JobStatus {
+    id?: string
+    active: boolean
+    kind?: 'create' | 'revise'
+    phase: Phase | null
+    error: string
+    epoch: number
+    received: number
+    chunk: string
+}
+
+export interface SelectedElement {
+    id: string
+    tag: string
+    text: string | null
+    className: string
+    src: string | null
+    href: string | null
+    styles: Record<string, string>
+}
+
+export interface ElementUpdate {
+    text?: string
+    className?: string
+    src?: string
+    href?: string
+    styles?: Record<string, string>
+    remove?: boolean
 }

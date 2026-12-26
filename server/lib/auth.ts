@@ -1,19 +1,21 @@
-import { betterAuth } from "better-auth";
-import { prismaAdapter } from "better-auth/adapters/prisma";
-// If your Prisma file is located elsewhere, you can change the path
-import prisma from "./prisma.js";
+import { betterAuth } from 'better-auth';
+import { prismaAdapter } from 'better-auth/adapters/prisma';
+import prisma from './prisma';
+import { trustedOrigins } from './env';
 
-const trustedOrigins = process.env.TRUSTED_ORIGINS?.split(',') || [];
+const production = process.env.NODE_ENV === 'production';
 
 export const auth = betterAuth({
-    database: prismaAdapter(prisma, {
-        provider: "postgresql", // or "mysql", "postgresql", ...etc
-    }),
-    emailAndPassword: {
-        enabled: true,
-    },
-    user : {
-        deleteUser: {enabled: true}
+    database: prismaAdapter(prisma, { provider: 'postgresql' }),
+    emailAndPassword: { enabled: true },
+    user: {
+        deleteUser: {
+            enabled: true,
+            // Projects do not cascade in the database, so an account that had any could not be deleted.
+            beforeDelete: async (user) => {
+                await prisma.websiteProject.deleteMany({ where: { userId: user.id } });
+            },
+        },
     },
     trustedOrigins,
     baseURL: process.env.BETTER_AUTH_URL!,
@@ -24,11 +26,11 @@ export const auth = betterAuth({
                 name: 'auth_session',
                 attributes: {
                     httpOnly: true,
-                    secure: process.env.NODE_ENV === 'production',
-                    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+                    secure: production,
+                    sameSite: production ? 'none' : 'lax',
                     path: '/',
-                }
-            }
-        }
-    }
+                },
+            },
+        },
+    },
 });

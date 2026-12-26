@@ -1,56 +1,59 @@
-import { Route, Routes, useLocation } from 'react-router-dom'
-import { useEffect, useState } from 'react'
-import Home from './pages/Home.tsx'
-import Pricing from './pages/Pricing.tsx'
-import Projects from './pages/Projects.tsx'
-import MyProjects from './pages/MyProjects.tsx'
-import Preview from './pages/Preview.tsx'
-import Community from './pages/Community.tsx'
-import View from './pages/View'
-import Navbar from './components/Navbar'
-import Loader from './components/Loader'
+import { lazy, Suspense, useEffect } from 'react'
+import { Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { Toaster } from 'sonner'
-import AuthPage from './pages/auth/AuthPage.tsx'
-import { Settings } from './pages/Settings.tsx'
-import Loading from './pages/Loading'
+import Navbar from './components/Navbar'
+import Footer from './components/Footer'
+import Spinner from './components/Spinner'
+import Home from './pages/Home'
+
+const Pricing = lazy(() => import('./pages/Pricing'))
+const Builder = lazy(() => import('./pages/Projects'))
+const MyProjects = lazy(() => import('./pages/MyProjects'))
+const Preview = lazy(() => import('./pages/Preview'))
+const Community = lazy(() => import('./pages/Community'))
+const View = lazy(() => import('./pages/View'))
+const AuthPage = lazy(() => import('./pages/auth/AuthPage'))
+const Settings = lazy(() => import('./pages/Settings'))
+const Loading = lazy(() => import('./pages/Loading'))
+const NotFound = lazy(() => import('./pages/NotFound'))
+
+const Site = () => (
+    <div className="flex min-h-svh flex-col">
+        <Navbar />
+        <div className="flex-1">
+            <Suspense fallback={<Spinner />}><Outlet /></Suspense>
+        </div>
+        <Footer />
+    </div>
+)
 
 const App = () => {
-  const [pageLoading, setPageLoading] = useState(true)
-  const location = useLocation()
-  const { pathname } = useLocation()
-  const hideNavbar = pathname.startsWith('/projects/') && pathname !== '/projects' 
-          || pathname.startsWith('/view/')
-          || pathname.startsWith('/preview/')
+    const { pathname } = useLocation()
+    useEffect(() => { window.scrollTo(0, 0) }, [pathname])
 
-  useEffect(() => {
-    // hide loader after route change or initial load settled
-    const t = setTimeout(() => setPageLoading(false), 150)
-    return () => clearTimeout(t)
-  }, [location])
-
-  if (pageLoading) {
-    return <Loader />
-  }
-
-  return (
-    <div>
-      <Toaster />
-      {!hideNavbar && <Navbar />}
-      <Routes>
-        <Route path='/' element={<Home />} />
-        <Route path='/pricing' element={<Pricing />} />
-        <Route path='/projects/:projectId' element={<Projects />} />
-        <Route path='/projects' element={<MyProjects />} />
-        <Route path='/preview/:projectId' element={<Preview />} />
-        <Route path='/preview/:projectId/:versionId' element={<Preview />} />
-        <Route path='/community' element={<Community />} />
-        <Route path='/view/:projectId' element={<View />} />
-        <Route path="/auth/:pathname" element={<AuthPage />} />
-        <Route path="/account/settings" element={<Settings />} />
-        <Route path='/loading' element={<Loading />} />
-      </Routes>
-    </div>
-  )
+    return (
+        <>
+            <Toaster position="bottom-center" toastOptions={{ style: { background: '#fff4e6', color: '#2b0a1f', border: 0, fontWeight: 600, fontFamily: 'var(--font-sans)' } }} />
+            <Suspense fallback={<Spinner />}>
+                <Routes>
+                    <Route element={<Site />}>
+                        <Route path="/" element={<Home />} />
+                        <Route path="/pricing" element={<Pricing />} />
+                        <Route path="/projects" element={<MyProjects />} />
+                        <Route path="/community" element={<Community />} />
+                        <Route path="/auth/:pathname" element={<AuthPage />} />
+                        <Route path="/account/settings" element={<Settings />} />
+                        <Route path="/loading" element={<Loading />} />
+                        <Route path="*" element={<NotFound />} />
+                    </Route>
+                    <Route path="/projects/:projectId" element={<Builder key={pathname} />} />
+                    <Route path="/preview/:projectId" element={<Preview />} />
+                    <Route path="/preview/:projectId/:versionId" element={<Preview />} />
+                    <Route path="/view/:projectId" element={<View />} />
+                </Routes>
+            </Suspense>
+        </>
+    )
 }
 
 export default App

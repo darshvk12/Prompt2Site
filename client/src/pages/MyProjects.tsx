@@ -1,134 +1,65 @@
 import { useEffect, useState } from 'react'
-import type { Project } from '../types';
-import { Loader2Icon, PlusIcon, TrashIcon } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
-import Footer from '../components/Footer';
-import { toast } from 'sonner';
-import api from '@/configs/axios';
-import { authClient } from '@/lib/auth-client';
+import { Link } from 'react-router-dom'
+import { toast } from 'sonner'
+import { PlusIcon, Trash2Icon } from 'lucide-react'
+import api, { errorMessage } from '@/configs/axios'
+import { useProtected } from '@/lib/useProtected'
+import Spinner from '@/components/Spinner'
+import Tapestry from '@/components/Tapestry'
+import type { ProjectSummary } from '@/types'
 
-const MyProjects: React.FC = () => {
-  const {data: session, isPending} = authClient.useSession()
-  const [loading, setLoading] = useState(true);
-  const [projects, setProjects] = useState<Project[]>([]);
-  const navigate = useNavigate();
+const MyProjects = () => {
+    const userId = useProtected()
+    const [projects, setProjects] = useState<ProjectSummary[] | null>(null)
+    const [failed, setFailed] = useState('')
 
-  const fetchProjects = async () => {
-      try {
-        const {data} = await api.get('/api/user/projects')
-        setProjects(data.projects)
-        setLoading(false)
-      } catch (error : any) {
-        console.log(error);
-        toast.error(error?.response?.data?.message || error.message)
-      }
-  };
+    useEffect(() => {
+        if (!userId) return
+        api.get('/api/user/projects')
+            .then(({ data }) => setProjects(data.projects))
+            .catch((error) => setFailed(errorMessage(error)))
+    }, [userId])
 
-    const deleteProject = async (projectId:string) => {
-      try{
-        const confirm = window.confirm('Are you sure you want to delete this project?');
-        if(!confirm) return;
-        const {data} = await api.delete(`/api/project/${projectId}`)
-        toast.success(data.message);
-        fetchProjects()
-      } catch(error: any){
-        console.log(error);
-        toast.error(error?.response?.data?.message || error.message)
-      }
+    const remove = async (project: ProjectSummary) => {
+        if (!window.confirm(`Delete "${project.name}"? This cannot be undone.`)) return
+        try {
+            await api.delete(`/api/project/${project.id}`)
+            setProjects((old) => old?.filter((item) => item.id !== project.id) ?? null)
+            toast('Site deleted')
+        } catch (error) {
+            toast.error(errorMessage(error))
+        }
     }
-  useEffect(() => {
-    if(session?.user && !isPending){
-      fetchProjects()
-    } else if(!isPending && !session?.user){
-      navigate('/')
-      toast('Please login to view your projects');
-    }
-  
-  }, [session?.user])
 
-  return (
-    <div className='relative min-h-screen'>
-      <div aria-hidden className="fixed inset-0 -z-10 hero-bg" />
-      <div className='px-4 md:px-16 lg:px-24 xl:px-32'>
-      {loading ? (
-        <div className='flex items-center justify-center h-[80vh]'>
-          <Loader2Icon className='h-7 w-7 animate-spin text-indigo-200' />
-        </div>
-      ) : projects.length > 0 ? (
-        <div className='py-10 min-h-[80vh]'>
-          <div className='flex items-center justify-between mb-12'>
-            <h1 className='text-2xl font-medium text-white'>My Projects</h1>
-            <button
-              onClick={() => navigate('/')}
-              className='flex items-center gap-2 text-white px-3 sm:px-6 py-1 sm:py-2 rounded bg-gradient-to-br from-indigo-500 to-indigo-600 hover:opacity-90 active:scale-95 transition-all'
-            >
-              <PlusIcon size={18} /> Create New
-            </button>
-          </div>
-          <div className='flex flex-wrap gap-3.5'>
-            {projects.map((project) => (
-              <div key={project.id} className='relative group w-72 max-sm:mx-auto cursor-pointer bg-gray-900/60 border border-gray-700 rounded-lg overflow-hidden shadow-md hover:shadow-indigo-700/30 hover:border-indigo-800/80 transition-all duration-300'>
-                {/* Desktop-like Mini Preview   */}
-                <div className='relative w-full h-40 bg-gray-900 overflow-hidden border-b border-gray-800'>
-                  {project.current_code ? (
-                    <iframe srcDoc={project.current_code} className='absolute top-0 left-0 w-[1200px] h-[800px] origin-top-left pointer-events-none' sandbox='allow-scripts allow-same-origin'
-                    style={{transform: 'scale(0.25)'}} />
-                  ) : (
-                    <div className='flex items-center justify-center h-full text-gray-500'>
-                      <p>No Preview</p>
-                    </div>
-                  )}
+    if (failed) return <p className="px-5 py-32 text-center text-lg">{failed}</p>
+    if (!projects) return <Spinner />
+
+    return (
+        <main className="mx-auto max-w-[1500px] px-5 pb-24 pt-10 md:px-10">
+            <div className="mb-12 flex flex-wrap items-end justify-between gap-5">
+                <h1 className="display text-[clamp(2.6rem,6vw,5.2rem)]">My sites</h1>
+                {projects.length > 0 && <Link to="/" className="btn btn-saffron"><PlusIcon className="size-5" />New site</Link>}
+            </div>
+            {projects.length === 0 ? (
+                <div className="flex flex-col items-start gap-6">
+                    <p className="max-w-md text-xl text-haze">Nothing on the rail yet. Describe a site and it will hang here when it is done.</p>
+                    <Link to="/" className="btn btn-saffron">Build your first site</Link>
                 </div>
-                  {/* Content */}
-                  <div className='p-4 text-white bg-linear-180 from-transparent group-hover:from-indigo-950 to-transparent transition-colors'>
-                    <div className='flex items-start justify-between'>
-                      <h2 className='text-lg font-medium line-clamp-2'>{project.name}</h2>
-                      <span className='project-badge mt-1 ml-2'>Website</span>
-                    </div>
-                      <p className='text-gray-400 mt-1 text-sm line-clamp-2'>{project.initial_prompt}</p>
-                      <div onClick={(e)=>e.stopPropagation()} className='flex justify-between items-center mt-6'>
-                      <span className='text-xs text-gray-500'>
-                      {new Date(project.createdAt).toLocaleDateString()}
-                      </span>
-                      <div className='flex gap-3 text-white text-sm'>
-                        <button onClick={()=>navigate(`/preview/${project.id}`)} className='project-btn'>
-                          Preview
-                        </button>
-                        <button onClick={()=>navigate(`/projects/${project.id}`)} className='project-btn'>
-                          Open
-                        </button>
-                        </div>
-                      </div>
-                    </div>
-                    <div onClick={e => e.stopPropagation()}>
-                      <TrashIcon className='absolute top-3 right-3 scale-0 group-hover:scale-100 bg-white p-1.5 size-7 rounded text-red-500 text-xl cursor-pointer transition-all'
-                      onClick={()=>deleteProject(project.id)}/>
-
-
-
-                    </div>
-              </div>
-            ))}
-          </div> 
-          {/* render projects here */}
-        </div>
-      ) : (
-        <div className='flex flex-col items-center justify-center h-[80vh] text-center gap-6'>
-          <h1 className='text-2xl sm:text-3xl font-bold text-white drop-shadow-md'>You have no projects yet!</h1>
-
-          <button
-            onClick={() => navigate('/')}
-            className='px-4 py-2 mt-3 rounded-md bg-[#6670FF] text-white text-base font-medium hover:brightness-105 active:scale-95 transition-transform'
-          >
-            Create New
-          </button>
-        </div>
-
-      )}
-      </div>
-      <Footer />
-    </div>
-  );
-};
+            ) : (
+                <div className="grid gap-x-10 gap-y-14 sm:grid-cols-2 lg:grid-cols-3">
+                    {projects.map((project) => (
+                        <Tapestry key={project.id} to={`/projects/${project.id}`} title={project.name} source={project.hasCode ? `/api/project/preview/${project.id}` : null}>
+                            <div className="flex items-center gap-3 text-haze">
+                                <span>{new Date(project.createdAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}</span>
+                                {project.isPublished && <span className="font-semibold text-saffron">Live</span>}
+                                <button className="icon-btn ml-auto" onClick={() => remove(project)} aria-label={`Delete ${project.name}`} title="Delete"><Trash2Icon className="size-4.5" /></button>
+                            </div>
+                        </Tapestry>
+                    ))}
+                </div>
+            )}
+        </main>
+    )
+}
 
 export default MyProjects

@@ -1,58 +1,48 @@
-import { Request, Response } from "express";
-import { request } from "node:http";
+import { Request, Response } from 'express';
 import Stripe from 'stripe';
-import prisma from "../lib/prisma";
+import prisma from '../lib/prisma';
 
-export const stripeWebhook = async (request: Request, response: Response)=>{
-    const stripe = new Stripe(process.env.STRIPE_SECRET_KEY as string)
-    const endpointSecret = process.env.STRIPE_WEBHOOK_SECRET as string;
-  
-    
-  if (endpointSecret) {
-    // Get the signature sent by Stripe
-    const signature = request.headers['stripe-signature'] as string;
-    let event;
-    try {
-      event = stripe.webhooks.constructEvent(
-        request.body,
-        signature,
-        endpointSecret
-      );
-    } catch (err: any) {
-      console.log(`⚠️ Webhook signature verification failed.`, err.message);
-      return response.sendStatus(400);
+// Adds the purchased credits once, however many times Stripe delivers the event.
+const fulfil = (metadata: Stripe.Metadata | null) => {
+    const transactionId = metadata?.transactionId;
+    if (metadata?.appId !== 'SiteBuilder' || !transactionId) return;
+    return prisma.$transaction(async (tx) => {
+        const claimed = await tx.transaction.updateMany({
+            where: { id: transactionId, isPaid: false },
+            data: { isPaid: true },
+        });
+        if (!claimed.count) return;
+        const transaction = await tx.transaction.findUniqueOrThrow({ where: { id: transactionId } });
+        await tx.user.update({
+            where: { id: transaction.userId },
+            data: { credits: { increment: transaction.credits } },
+        });
+    });
+};
+
+export const stripeWebhook = async (request: Request, response: Response) => {
+    const secretKey = process.env.STRIPE_SECRET_KEY;
+    const endpointSecret = process.env.STRIPE_WEBHOOK_SECRET;
+    if (!secretKey || !endpointSecret) {
+        console.error('Stripe webhook called but STRIPE_SECRET_KEY or STRIPE_WEBHOOK_SECRET is not set');
+        return response.sendStatus(503);
     }
 
-  // Handle the event
-  switch (event.type) {
-    case 'payment_intent.succeeded':
-      const paymentIntent = event.data.object;
-      const sessionList = await stripe.checkout.sessions.list({
-        payment_intent: paymentIntent.id
-      })
+    const stripe = new Stripe(secretKey);
+    let event: Stripe.Event;
+    try {
+        event = stripe.webhooks.constructEvent(request.body, request.headers['stripe-signature'] as string, endpointSecret);
+    } catch (error: any) {
+        console.log('Webhook signature verification failed.', error.message);
+        return response.sendStatus(400);
+    }
 
-      const session = sessionList.data[0];
-      const {transactionId, appId} = session.metadata as {transactionId: string; appId: string}
-
-      if(appId === 'SiteBuilder' && transactionId){
-        const transaction = await prisma.transaction.update({
-          where: {id: transactionId},
-          data: {isPaid: true}
-        })
-
-        // Add the credits to the user data
-        await prisma.user.update({
-          where: {id: transaction.userId},
-          data: {credits: {increment: transaction.credits}}
-        })
-      }
-      break;
-
-    default:
-      console.log(`Unhandled event type ${event.type}`);
-  }
-
-  // Return a response to acknowledge receipt of the event
-  response.json({received: true});
-}
-}
+    if (event.type === 'checkout.session.completed') {
+        const session = event.data.object;
+        if (session.payment_status === 'paid') await fulfil(session.metadata);
+    } else if (event.type === 'payment_intent.succeeded') {
+        const sessions = await stripe.checkout.sessions.list({ payment_intent: event.data.object.id });
+        await fulfil(sessions.data[0]?.metadata ?? null);
+    }
+    response.json({ received: true });
+};

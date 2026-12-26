@@ -1,81 +1,31 @@
-import { useState, useEffect } from "react";
-import { useParams } from "react-router-dom";
-import { Loader2Icon } from "lucide-react";
-import ProjectPreview from "../components/ProjectPreview";
-import type { Version } from "../types";
-import { toast } from 'sonner';
-import api from '@/configs/axios';
-import { authClient } from "@/lib/auth-client";
+import { useEffect, useState } from 'react'
+import { useParams } from 'react-router-dom'
+import api, { errorMessage } from '@/configs/axios'
+import { SANDBOX, viewable } from '@/lib/page'
+import { useProtected } from '@/lib/useProtected'
+import Spinner from '@/components/Spinner'
+
+// Full-window view of one of the user's own sites, or of an older version of it
 const Preview = () => {
-    const { data: session, isPending} = authClient.useSession()
-    const { projectId, versionId} = useParams()
-    const [ code, setCode] = useState('');
-    const [ loading, setLoading] = useState(true);
+    const userId = useProtected()
+    const { projectId, versionId } = useParams()
+    const [code, setCode] = useState<string | null>(null)
+    const [failed, setFailed] = useState('')
 
-    const fetchCode = async () => {
-        try{
-                const {data} = await api.get(`/api/project/preview/${projectId}`)
-                console.log('API Response:', data);
-                const projectData = data.project || data;
-                console.log('Project Data:', projectData);
-                const codeToSet = projectData.current_code || projectData.code || '';
-                console.log('Code to set:', codeToSet.substring(0, 100));
-                setCode(codeToSet)
-                if(versionId && projectData.versions){
-                    projectData.versions.forEach((version: Version)=>{
-                        if(version.id === versionId){
-                            setCode(version.code)
-                        }
-                    })
-                }
-                setLoading(false)
-        }
-        catch(error: any){
-            console.error('Error fetching code:', error);
-            toast.error(error?.response?.data?.message || error.message);
-        }
-        }
+    useEffect(() => {
+        if (!userId) return
+        api.get(`/api/project/preview/${projectId}${versionId ? `/${versionId}` : ''}`)
+            .then(({ data }) => {
+                document.title = data.name
+                if (data.code) setCode(data.code)
+                else setFailed('This site has not been built yet.')
+            })
+            .catch((error) => setFailed(errorMessage(error)))
+    }, [userId, projectId, versionId])
 
-    useEffect(()=>{
-        if(!isPending && session?.user){
-            fetchCode()
-        }
-    },[session?.user])
-
-    if(loading){
-        return (
-            <div className='flex items-center justify-center h-screen'>
-                <Loader2Icon className='size-7 animate-spin text-indigo-200' />
-            </div>
-        )
-    }
-
-
-    return (
-        <div className="h-screen w-full">
-            {code ? (
-                <ProjectPreview project={{
-                    id: '',
-                    name: '',
-                    initial_prompt: '',
-                    current_code: code,
-                    createdAt: '',
-                    updatedAt: '',
-                    userId: '',
-                    conversation: [],
-                    versions: [],
-                    current_version_index: ''
-                }}
-                    isGenerating={false} showEditorPanel={false}
-                
-                /> 
-            ) : (
-                <div className='flex items-center justify-center h-full'>
-                    <p className='text-gray-400'>No preview available</p>
-                </div>
-            )}
-        </div>
-    )
+    if (failed) return <p className="grid min-h-svh place-items-center text-lg">{failed}</p>
+    if (!code) return <Spinner />
+    return <iframe srcDoc={viewable(code)} title="Preview" sandbox={SANDBOX} className="h-svh w-full bg-white" />
 }
 
 export default Preview

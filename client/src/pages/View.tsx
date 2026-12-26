@@ -1,56 +1,38 @@
-import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
-import { Loader2Icon } from "lucide-react";
-import ProjectPreview from "../components/ProjectPreview";
-import { toast } from 'sonner';
-import api from '@/configs/axios';
+import { useEffect, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { ArrowLeftIcon } from 'lucide-react'
+import api, { errorMessage } from '@/configs/axios'
+import { SANDBOX, viewable } from '@/lib/page'
+import { useRemix } from '@/lib/useRemix'
+import Spinner from '@/components/Spinner'
 
 const View = () => {
-    const { projectId} = useParams();
-    const [ code, setCode] = useState('')
-    const [loading, setLoading] = useState(true)
-const fetchCode = async () => {
-    try {
-        const {data} = await api.get(`/api/project/published/${projectId}`);
-        setCode(data.code)
-        setLoading(false)
-        
-    } catch (error: any) {
-        toast.error(error?.response?.data?.message || error.message);
-        console.log(error);
-    }
+    const { projectId = '' } = useParams()
+    const [site, setSite] = useState<{ code: string; name: string; author: string } | null>(null)
+    const [failed, setFailed] = useState('')
+    const { remix, busy } = useRemix()
 
-}
-    useEffect(()=>{
-        fetchCode()
-    },[])
+    useEffect(() => {
+        api.get(`/api/project/published/${projectId}`)
+            .then(({ data }) => {
+                setSite(data)
+                document.title = `${data.name} on Prompt2Site`
+            })
+            .catch((error) => setFailed(errorMessage(error)))
+    }, [projectId])
 
-    if(loading){
-        return (
-            <div className='flex items-center justify-center h-screen'>
-                <Loader2Icon className='size-7 animate-spin text-indigo-200' />
-            </div>
-        )
-    }
+    if (!site && !failed) return <Spinner />
 
     return (
-        <div className="h-screen">
-            {code && <ProjectPreview project={{
-                id: '',
-                name: '',
-                initial_prompt: '',
-                current_code: code,
-                createdAt: '',
-                updatedAt: '',
-                userId: '',
-                conversation: [],
-                versions: [],
-                current_version_index: ''
-            }}
-                isGenerating ={false} showEditorPanel={false}
-            
-            /> }
-            <h1>View</h1>
+        <div className="flex h-svh flex-col">
+            <header className="flex items-center gap-3 px-3 py-2">
+                <Link to="/community" className="icon-btn" aria-label="Back to community"><ArrowLeftIcon className="size-5" /></Link>
+                <h1 className="min-w-0 truncate font-bold">{site ? site.name : 'Site not available'}{site && <span className="font-normal text-haze"> by {site.author}</span>}</h1>
+                {site && <button className="btn btn-sm btn-saffron ml-auto" disabled={Boolean(busy)} onClick={() => remix(projectId)}>Remix this</button>}
+            </header>
+            {site
+                ? <iframe srcDoc={viewable(site.code)} title={site.name} sandbox={SANDBOX} className="w-full flex-1 bg-white" />
+                : <p className="grid flex-1 place-items-center text-lg">{failed}</p>}
         </div>
     )
 }

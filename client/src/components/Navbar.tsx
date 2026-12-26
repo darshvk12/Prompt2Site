@@ -1,96 +1,58 @@
-import { useEffect, useState } from 'react'
-import type { Dispatch, SetStateAction } from 'react'
-import { assets } from '../assets/assets';
-import { Link, useNavigate } from 'react-router-dom';
-import { authClient } from '@/lib/auth-client';
-import {UserButton} from '@daveyplate/better-auth-ui'
-import api from '@/configs/axios';
-import { toast } from 'sonner';
+import { useState } from 'react'
+import { Link, NavLink, useLocation } from 'react-router-dom'
+import { UserButton } from '@daveyplate/better-auth-ui'
+import { MenuIcon, XIcon } from 'lucide-react'
+import { useSession } from '@/lib/auth-client'
+import { useCredits } from '@/lib/credits'
+import Logo from './Logo'
 
+const links = [
+    { to: '/projects', label: 'My sites' },
+    { to: '/community', label: 'Community' },
+    { to: '/pricing', label: 'Pricing' },
+]
 
-const Navbar = ({ setLoading }: { setLoading?: Dispatch<SetStateAction<boolean>> }) =>{
-  const [menuOpen, setMenuOpen] = useState(false);
-  const navigate= useNavigate()
-  const [credits, setCredits] = useState(0)
+const Navbar = () => {
+    const [open, setOpen] = useState(false)
+    const { data: session, isPending } = useSession()
+    const credits = useCredits()
+    // The landing page starts on saffron, everything else on dark dye
+    const light = useLocation().pathname === '/'
 
-  const {data : session} = authClient.useSession()
+    const items = links.map(({ to, label }) => (
+        <NavLink key={to} to={to} onClick={() => setOpen(false)}
+            className={({ isActive }) => `py-2 font-semibold underline-offset-8 hover:underline ${isActive ? 'underline decoration-2' : ''}`}>
+            {label}
+        </NavLink>
+    ))
 
-  const getCredits = async () =>{
-    try {
-      const {data} = await api.get('/api/user/credits');
-      setCredits(data.credits || 0);
-    } catch(error: any){
-        toast.error(error?.response?.data?.message || error?.message || 'Failed to fetch credits')
-        console.log(error);
-    }
-  }
-
-  useEffect(()=>{
-    if(session?.user){
-      getCredits()
-    }
-  },[session?.user])
     return (
-    <>
-        <nav className="z-50 flex items-center justify-between w-full py-4 px-4 md:px-16 lg:px-24 xl:px-32 backdrop-blur border-b text-white border-slate-800">
-        <Link to = '/'>
-              <img src={assets.logo} alt="logo" className='h-5 sm:h-7' />
-              </Link>         
-
-          <div className="hidden md:flex items-center gap-8 transition duration-500">
-            <Link to='/' onClick={() => setLoading?.(true)}>Home</Link>
-            <Link to='/projects' onClick={() => setLoading?.(true)}>My Projects</Link>
-            <Link to='/community' onClick={() => setLoading?.(true)}>Community</Link>
-            <Link to='/pricing' onClick={() => setLoading?.(true)}>Pricing</Link>
-          </div>
-
-          {/* Mobile menu toggle */}
-          <button onClick={()=> setMenuOpen(prev => !prev)} className="md:hidden p-2 mr-2 text-white" aria-label="Toggle menu">
-            {!menuOpen ? (
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16" /></svg>
-            ) : (
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" /></svg>
+        <header className={`${light ? 'absolute inset-x-0 top-0 text-dye' : 'text-silk'} z-40`}>
+            <nav className="mx-auto flex max-w-[1500px] items-center gap-8 px-5 py-4 max-sm:gap-4 md:px-10" aria-label="Main">
+                <Link to="/" aria-label="Prompt2Site home" onClick={() => setOpen(false)}><Logo /></Link>
+                <div className="hidden gap-7 md:flex">{items}</div>
+                <div className="ml-auto flex min-h-11 items-center gap-3">
+                    {session?.user ? (
+                        <>
+                            {credits !== null && (
+                                <Link to="/pricing" className="btn btn-sm btn-line tabular-nums max-sm:px-2.5" aria-label={`${credits} credits`}>{credits}<span className="max-sm:hidden">credits</span></Link>
+                            )}
+                            <UserButton size="icon" />
+                        </>
+                    ) : !isPending && (
+                        <Link to="/auth/sign-in" className={`btn btn-sm ${light ? 'btn-dye' : 'btn-saffron'}`}>Sign in</Link>
+                    )}
+                    <button className="grid size-10 place-items-center md:hidden" onClick={() => setOpen(!open)}
+                        aria-expanded={open} aria-label={open ? 'Close menu' : 'Open menu'}>
+                        {open ? <XIcon /> : <MenuIcon />}
+                    </button>
+                </div>
+            </nav>
+            {open && (
+                <div className="absolute inset-x-3 z-50 flex flex-col rounded-xl bg-silk p-5 text-xl text-dye shadow-2xl md:hidden">{items}</div>
             )}
-          </button>
-
-          <div className="flex items-center gap-3">
-            { !session?.user ? (
-            <button onClick={()=> { setLoading?.(true); navigate('./auth/signin') }} className="px-6 py-1.5 max-sm:text-sm bg-indigo-600 active:scale-95 hover:bg-indigo-700 transition rounded-md">
-              Get started
-            </button>
-            ) : (
-              <>
-              <button className='bg-white/10 px-5 py-1.5 text-xs sm:text-sm border text-gray-200 rounded-full'>
-              Credits : <span className='text-indigo-300'>{credits}</span>
-              </button>
-              <UserButton size='icon' />
-              </>
-              
-
-            )
-}
-          </div>
-
-          
-        </nav>
-         {/* Mobile Menu */}
-        {menuOpen && (
-          <div className="fixed inset-0 z-[100] bg-black/60 text-white backdrop-blur flex flex-col items-center justify-center text-lg gap-8 md:hidden transition-transform duration-300">
-            <Link to ='/' onClick={()=> { setMenuOpen(false); setLoading?.(true); }}>Home</Link>
-            <Link to ='/projects' onClick={()=> { setMenuOpen(false); setLoading?.(true); }}>My Projects</Link>
-            <Link to ='/community' onClick={()=> { setMenuOpen(false); setLoading?.(true); }}>Community</Link>
-            <Link to ='/pricing' onClick={()=> { setMenuOpen(false); setLoading?.(true); }}>Pricing</Link>
-            <button className="active:ring-3 active:ring-white aspect-square size-10 p-1 items-center justify-center bg-slate-100 hover:bg-slate-200 transition text-black rounded-md flex" onClick={() => setMenuOpen(false)} >
-              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-            </button>
-          </div>
-        )}
-        {/* BACKGROUND IMAGE */}
-          <div aria-hidden className="absolute inset-0 -z-10 hero-bg" />
-
-    </>
-)
-
+        </header>
+    )
 }
 
 export default Navbar

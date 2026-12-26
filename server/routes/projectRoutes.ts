@@ -1,15 +1,26 @@
-import express from 'express'
-import { deleteProject, getProjectById, getProjectPreview, getPublishedProjects, makeRevision, rollbackToVersion, saveProjectCode } from '../controllers/projectController';
+import express from 'express';
+import {
+    cancelGeneration, deleteProject, getProjectById, getProjectPreview, getPublishedProjects, getStatus,
+    makeRevision, remixProject, renameProject, retryGeneration, rollbackToVersion, saveProjectCode,
+} from '../controllers/projectController';
 import { protect } from '../middlewares/auth';
 
 const projectRouter = express.Router();
 
-projectRouter.post('/revision/:projectId', protect, makeRevision)
-projectRouter.put('/save/:projectId', protect, saveProjectCode)
-projectRouter.get('/rollback/:projectId/:versionId', protect, rollbackToVersion)
-projectRouter.delete('/:projectId', protect, deleteProject)
-projectRouter.get('/preview/:projectId', protect, getProjectPreview)
-projectRouter.get('/published', getPublishedProjects)
-projectRouter.get('/published/:projectId', getProjectById)
+projectRouter.get('/published', getPublishedProjects);
+projectRouter.get('/published/:projectId', getProjectById);
 
-export default projectRouter
+projectRouter.use(protect);
+projectRouter.post('/revision/:projectId', makeRevision);
+projectRouter.post('/retry/:projectId', retryGeneration);
+projectRouter.post('/cancel/:projectId', cancelGeneration);
+projectRouter.post('/remix/:projectId', remixProject);
+projectRouter.get('/status/:projectId', getStatus);
+projectRouter.put('/save/:projectId', saveProjectCode);
+projectRouter.post('/rollback/:projectId/:versionId', rollbackToVersion);
+projectRouter.get('/preview/:projectId', getProjectPreview);
+projectRouter.get('/preview/:projectId/:versionId', getProjectPreview);
+projectRouter.patch('/:projectId', renameProject);
+projectRouter.delete('/:projectId', deleteProject);
+
+export default projectRouter;

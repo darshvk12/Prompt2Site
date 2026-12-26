@@ -1,41 +1,34 @@
-import express, { Request, Response } from 'express';
 import 'dotenv/config';
+import express, { Request, Response } from 'express';
 import cors from 'cors';
 import { toNodeHandler } from 'better-auth/node';
 import { auth } from './lib/auth';
-import userRouter from './routes/UserRoutes.js';
-import prisma from './lib/prisma';
+import { PORT, trustedOrigins } from './lib/env';
+import { errorHandler } from './lib/http';
+import userRouter from './routes/UserRoutes';
 import projectRouter from './routes/projectRoutes';
-import { stripeWebhook } from './controllers/stripeWebhook.js';
+import { stripeWebhook } from './controllers/stripeWebhook';
+import { servePublishedSite } from './controllers/projectController';
 
 const app = express();
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
 
-const port = 3000;
+app.use(cors({ origin: trustedOrigins, credentials: true }));
 
-const corsOptions = {
-    origin: process.env.TRUSTED_ORIGINS?.split(',') || [],
-    credentials: true,
-}
-
-app.use(cors(corsOptions))
-app.post('/api/stripe', express.raw({type: 'application/json'}), stripeWebhook)
-
+// Needs the raw body to check the signature, so it goes before express.json
+app.post('/api/stripe', express.raw({ type: 'application/json' }), stripeWebhook);
 app.use('/api/auth', toNodeHandler(auth));
 
-app.use(express.json({limit: '50mb'}))
+app.use(express.json({ limit: '3mb' }));
 
+app.get('/', (_req: Request, res: Response) => { res.send('Server is Live!'); });
+app.get('/site/:projectId', servePublishedSite);
 app.use('/api/user', userRouter);
+app.use('/api/project', projectRouter);
+app.use('/api', (_req: Request, res: Response) => { res.status(404).json({ message: 'Not found' }); });
+app.use(errorHandler);
 
-app.get('/', (req: Request, res: Response) => {
-    res.send('Server is Live!');
-});
-
-app.use('/api/user', userRouter);
-app.use('/api/project',projectRouter)
-
-app.use('/api/user', userRouter);
-
-app.listen(port, ()=>{
-    console.log(`Server is running at http://localhost:${port}`);
-
+app.listen(PORT, () => {
+    console.log(`Server is running at http://localhost:${PORT}`);
 });

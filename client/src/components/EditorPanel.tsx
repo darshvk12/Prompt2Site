@@ -1,125 +1,101 @@
-import { X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState, type ReactNode } from 'react'
+import { CornerLeftUpIcon, SparklesIcon, Trash2Icon, XIcon } from 'lucide-react'
+import type { ElementUpdate, SelectedElement } from '@/types'
 
 interface EditorPanelProps {
-    selectedElement: {
-        tagName: string;
-        className: string;
-        text:string;
-        styles: {
-            padding: string;
-            margin: string;
-            backgroundColor: string;
-            color:  string;
-            fontSize: string;
-        };
-    } | null;
-    onUpdate: (updates: any)=> void;
-    onClose: () => void;
+    element: SelectedElement
+    onUpdate: (update: ElementUpdate) => void
+    onParent: () => void
+    onClose: () => void
+    onAsk?: () => void
 }
 
-const EditorPanel = ({selectedElement, onUpdate, onClose}: EditorPanelProps) => {
+const names: Record<string, string> = { a: 'Link', button: 'Button', img: 'Picture', p: 'Text', span: 'Text', h1: 'Headline', h2: 'Heading', h3: 'Heading', section: 'Section', header: 'Header', footer: 'Footer', nav: 'Menu', li: 'List item', ul: 'List', svg: 'Icon', input: 'Input' }
 
-    const [values, setValues] = useState(selectedElement)
+// Computed colors can come back in any CSS syntax, but the color input only takes #rrggbb
+const toHex = (color: string) => {
+    const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+    if (!context) return '#000000'
+    context.fillStyle = color
+    context.fillRect(0, 0, 1, 1)
+    const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data
+    if (!a) return '#ffffff'
+    return `#${[r, g, b].map((part) => part.toString(16).padStart(2, '0')).join('')}`
+}
 
-    useEffect(()=>
-    {
-        setValues(selectedElement)
-    },[selectedElement])
+const Row = ({ label, children }: { label: string; children: ReactNode }) => (
+    <label className="block text-sm"><span className="mb-1 block text-haze">{label}</span>{children}</label>
+)
 
-    if(!selectedElement || !values) return null;
-const handleChange = (field: string, value:string)=>{
-    const newValues = {... values, [field]: value};
-    if(field in values.styles){
-        newValues.styles = {...values.styles, [field]: value}
+const EditorPanel = ({ element, onUpdate, onParent, onClose, onAsk }: EditorPanelProps) => {
+    const [values, setValues] = useState(element)
+    const [shown, setShown] = useState(element)
+    if (shown !== element) {
+        setShown(element)
+        setValues(element)
     }
-    setValues(newValues)
-    onUpdate({[field]: value});
-}
 
-        return (
-        <div className='absolute top-4 right-4 w-80 bg-white rounded-lg shadow-xl border border-gray-200 p-4 z-50 animate-fade-in fade-in'>
-            <div className='flex justify-between items-center mb-4'>
-                <h3 className='font-semibold text-gray-800'>Edit Element</h3>
-                <button onClick={onClose} className='p-1 hover:bg-gray-100 rounded-full'>
-                    <X className='w-4 h-4 text-gray-500'/>
-                </button>
-            </div>
-            <div className='space-y-4 text-black'>
-            <div>
-                <label className="block text-xs font-medium text-gray-500 mb-1">Text 
-                    Content</label>
-                <textarea value={values.text} onChange={(e)=>handleChange('text', e.
-                    target.value)} className='w-full text-sm p-2 border border-gray-400
-                     rounded-md focus:ring-2 focus:ring-indigo-500 outline-none min-h-20'/>
-            </div>
-            <div>
-                <label className="block text-xs font-medium text-gray-500 mb-1">Class Name </label>
-                <input type='text' value={values.className || ''} onChange={(e)=> 
-                handleChange('className', e.target.value)} className='w-full text-sm 
-                p-2 border border-gray-400 rounded-md focus:ring-2 focus:ring-indigo-500 outline-none min-h-20' />
-                </div>
-            <div className='grid grid-cols-2 gap-3'>
-               <div>
-                <label className="block text-xs font-medium text-gray-500 mb-1">Padding</label>
-                <input type='text' 
-                value={values.styles.padding} 
-                onChange={(e)=>handleChange('padding', e.target.value)} 
-                className='w-full text-sm p-2 border border-gray-400 rounded-md focus:ring-2
-                    focus:ring-indigo-500 outline-none' />
-                </div> 
-                <div>
-                <label className="block text-xs font-medium text-gray-500 
-                mb-1">Margin</label>
-                <input type='text' 
-                value={values.styles.margin} 
-                onChange={(e)=>handleChange('margin', e.target.value)} 
-                className='w-full text-sm p-2 border border-gray-400 rounded-md focus:ring-2
-                    focus:ring-indigo-500 outline-none' />
-            </div>
-        </div>
+    const change = (update: ElementUpdate) => {
+        setValues((old) => ({ ...old, ...update, styles: { ...old.styles, ...update.styles } }) as SelectedElement)
+        onUpdate(update)
+    }
+    const style = (name: string, value: string) => change({ styles: { [name]: value } })
 
-        <div className='grid grid-cols-2 gap-3'>
-            <div>
-                <label className="block text-xs font-medium text-gray-500 
-                mb-1">Font Size</label>
-                <input type='text' 
-                value={values.styles.fontSize} 
-                onChange={(e)=>handleChange('fontSize', e.target.value)} 
-                className='w-full text-sm p-2 border border-gray-400 rounded-md focus:ring-2
-                    focus:ring-indigo-500 outline-none' />
+    const color = (label: string, name: string) => (
+        <Row label={label}>
+            <input type="color" value={toHex(values.styles[name])} onChange={(event) => style(name, event.target.value)}
+                className="h-10 w-full cursor-pointer rounded-md bg-dye p-1" />
+        </Row>
+    )
+    const slider = (label: string, name: string, max: number) => (
+        <Row label={`${label}: ${Math.round(parseFloat(values.styles[name]) || 0)}px`}>
+            <input type="range" min={0} max={max} value={parseFloat(values.styles[name]) || 0}
+                onChange={(event) => style(name, `${event.target.value}px`)} className="w-full accent-saffron" />
+        </Row>
+    )
+
+    return (
+        <div className="flex flex-col gap-4 rounded-xl bg-vat p-4 text-silk shadow-2xl">
+            <div className="flex items-center gap-1">
+                <h3 className="mr-auto text-lg font-bold">{names[element.tag] || 'Block'}</h3>
+                <button className="icon-btn" onClick={onParent} title="Select what this sits in" aria-label="Select what this sits in"><CornerLeftUpIcon className="size-4.5" /></button>
+                <button className="icon-btn" onClick={() => onUpdate({ remove: true })} title="Delete" aria-label="Delete this element"><Trash2Icon className="size-4.5" /></button>
+                <button className="icon-btn" onClick={onClose} title="Close" aria-label="Close"><XIcon className="size-4.5" /></button>
             </div>
+            {onAsk && <button className="btn btn-sm btn-saffron" onClick={onAsk}><SparklesIcon className="size-4" />Ask AI to change this</button>}
+            {values.text !== null && (
+                <Row label="Text"><textarea className="field min-h-20" value={values.text} onChange={(event) => change({ text: event.target.value })} /></Row>
+            )}
+            {values.src !== null && (
+                <Row label="Picture address"><input className="field" value={values.src} onChange={(event) => change({ src: event.target.value })} /></Row>
+            )}
+            {values.href !== null && (
+                <Row label="Goes to"><input className="field" value={values.href} onChange={(event) => change({ href: event.target.value })} /></Row>
+            )}
+            <div className="grid grid-cols-2 gap-3">
+                {color('Text color', 'color')}
+                {color('Background', 'backgroundColor')}
+            </div>
+            {slider('Text size', 'fontSize', 140)}
+            {slider('Rounded corners', 'borderRadius', 80)}
+            {slider('Inner space', 'padding', 120)}
+            <div className="grid grid-cols-2 gap-3">
+                <Row label="Weight">
+                    <select className="field" value={values.styles.fontWeight} onChange={(event) => style('fontWeight', event.target.value)}>
+                        {['300', '400', '500', '600', '700', '800', '900'].map((weight) => <option key={weight}>{weight}</option>)}
+                    </select>
+                </Row>
+                <Row label="Align">
+                    <select className="field" value={values.styles.textAlign} onChange={(event) => style('textAlign', event.target.value)}>
+                        {[['start', 'Default'], ['left', 'Left'], ['center', 'Center'], ['right', 'Right']].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    </select>
+                </Row>
+            </div>
+            <details className="text-sm">
+                <summary className="cursor-pointer text-haze">Tailwind classes</summary>
+                <textarea aria-label="Tailwind classes" className="field mt-2 min-h-20 font-mono text-xs" value={values.className} onChange={(event) => change({ className: event.target.value })} />
+            </details>
         </div>
-        <div className='grid grid-cols-2 gap-3'>
-            <div>
-                <label className="block text-xs font-medium text-gray-500 
-                mb-1">Background</label>
-                <div className='flex items-center gap-2 border border-gray-400 rounded-md p-1'>
-                    <input type='color' 
-                value={values.styles.backgroundColor === 'rgba(0,0,0,0)' ? 
-                    '#ffffff' : values.styles.backgroundColor} 
-                onChange={(e)=>handleChange('backgroundColor', e.target.value)} 
-                className='w-6 h-6 cursor-pointer' />
-                <span className='text-xs text-gray-600 truncate'>{values.styles.
-                backgroundColor}</span>
-                </div>
-                
-             </div>
-             <div>
-                <label className="block text-xs font-medium text-gray-500 
-                mb-1">Text Color</label>
-                <div className='flex items-center gap-2 border border-gray-400 rounded-md p-1'>
-                    <input type='color' 
-                value={values.styles.color}  
-                onChange={(e)=>handleChange('color', e.target.value)} 
-                className='w-6 h-6 cursor-pointer' />
-                <span className='text-xs text-gray-600 truncate'>{values.styles.
-                color}</span>
-                </div>
-             </div>
-        </div>
-   </div>
-   </div>
     )
 }
 

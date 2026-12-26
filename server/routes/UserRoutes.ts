@@ -1,14 +1,15 @@
-import express from 'express'
-import { createUserProject, getUserCredits, getUserProject, getUserProjects, purchaseCredits, togglePublish } from '../controllers/UserController.js';
-import { protect } from '../middlewares/auth.js';
+import express from 'express';
+import { createUserProject, getUserCredits, getUserProject, getUserProjects, purchaseCredits, togglePublish } from '../controllers/UserController';
+import { protect } from '../middlewares/auth';
+
 const userRouter = express.Router();
 
-userRouter.get('/credits',protect, getUserCredits)
-userRouter.post('/project',protect, createUserProject)
-userRouter.get('/project/:projectId',protect, getUserProject)
-userRouter.get('/projects',protect,getUserProjects)
-userRouter.get('/publish-toggle/:projectId',protect,togglePublish)
-userRouter.post('/purchase-credits',protect,purchaseCredits)
+userRouter.use(protect);
+userRouter.get('/credits', getUserCredits);
+userRouter.post('/project', createUserProject);
+userRouter.get('/project/:projectId', getUserProject);
+userRouter.get('/projects', getUserProjects);
+userRouter.post('/publish-toggle/:projectId', togglePublish);
+userRouter.post('/purchase-credits', purchaseCredits);
 
-
-export default userRouter
+export default userRouter;

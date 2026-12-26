@@ -1,343 +1,136 @@
-import { authClient } from '@/lib/auth-client';
-import { Loader2Icon } from 'lucide-react';
-import { useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
-import { toast } from 'sonner';
-import api from '@/configs/axios';
-import { useNavigate } from 'react-router-dom';
-import Footer from '../components/Footer';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import Loom from '@/loom/Loom'
+import type { Loom as Engine, LoomLayout } from '@/loom/engine'
+import PromptBox from '@/components/PromptBox'
+import Tapestry from '@/components/Tapestry'
+import Spinner from '@/components/Spinner'
+import api from '@/configs/axios'
+import type { ProjectSummary } from '@/types'
 
-const Home = () => {
+const TryEditor = lazy(() => import('@/components/TryEditor'))
 
-    const { data: session} = authClient.useSession()
-    const navigate = useNavigate()
-    const [input, setInput] = useState('');
-    const [loading, setLoading ] = useState(false)
-    const [openFaq, setOpenFaq] = useState<number | null>(null);
-    const [placeholderText, setPlaceholderText] = useState('Describe your website... e.g., Build a modern restaurant website with Home, Menu, About, Reservations, Contact, warm colors, responsive design, and subtle animations.');
-    const [showCursor, setShowCursor] = useState(true);
+const cloths = ['/cloth/1.webp', '/cloth/2.webp', '/cloth/3.webp', '/cloth/4.webp']
+const wide: LoomLayout = { x: 0.725, y: 0.43, width: 0.47, anchorX: 0.41, anchorY: 0.66, tilt: -0.34, lean: -0.1 }
+const tall: LoomLayout = { x: 0.52, y: 0.235, width: 0.86, anchorX: 1.08, anchorY: 0.31, tilt: -0.2, lean: -0.14 }
 
+const useWide = () => {
+    const query = '(min-width: 1024px)'
+    const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
     useEffect(() => {
-      const phrases = [
-        'Build a modern restaurant website with Home, Menu, About, Reservations, Contact, warm colors, responsive design, and subtle animations.',
-        'Launch a sleek startup landing page with pricing, testimonials, newsletter signup, and bold gradients.',
-        'Create an AI-powered portfolio site with project galleries, case studies, and dark mode support.',
-      ];
-
-      let phraseIndex = 0;
-      let letterIndex = 0;
-      let isDeleting = false;
-      let currentText = '';
-      const typingSpeed = 45;
-      const deletingSpeed = 25;
-      const pauseAfterTyping = 1700;
-
-      let timer: ReturnType<typeof setTimeout>;
-
-      const updatePlaceholder = () => {
-        const currentPhrase = phrases[phraseIndex];
-
-        if (!isDeleting) {
-          currentText = currentPhrase.slice(0, letterIndex + 1);
-          setPlaceholderText(`Describe your website... ${currentText}`);
-          letterIndex += 1;
-
-          if (letterIndex === currentPhrase.length) {
-            isDeleting = true;
-            timer = setTimeout(updatePlaceholder, pauseAfterTyping);
-            return;
-          }
-        } else {
-          currentText = currentPhrase.slice(0, Math.max(letterIndex - 1, 0));
-          setPlaceholderText(`Describe your website... ${currentText}`);
-          letterIndex -= 1;
-
-          if (letterIndex === 0) {
-            isDeleting = false;
-            phraseIndex = (phraseIndex + 1) % phrases.length;
-          }
-        }
-
-        const delay = isDeleting ? deletingSpeed : typingSpeed;
-        timer = setTimeout(updatePlaceholder, delay);
-      };
-
-      timer = setTimeout(updatePlaceholder, 800);
-      return () => clearTimeout(timer);
-    }, []);
-
-    useEffect(() => {
-      const blinkInterval = setInterval(() => {
-        setShowCursor((current) => !current);
-      }, 500);
-
-      return () => clearInterval(blinkInterval);
-    }, []);
-
-    const logos = [
-      <svg key="logo-1" className="mx-14" width="101" height="31" viewBox="0 0 101 31" fill="none" xmlns="http://www.w3.org/2000/svg"><path fillRule="evenodd" clipRule="evenodd" d="M62.29 23.642c-5.814 4.298-14.27 6.588-21.563 6.588-10.218 0-19.378-3.77-26.354-10.041-.529-.494-.07-1.163.599-.775 7.504 4.368 16.77 6.976 26.354 6.976 6.447 0 13.564-1.34 20.118-4.123.986-.387 1.796.67.845 1.375" fill="#E2E8F0"/><path fillRule="evenodd" clipRule="evenodd" d="M64.723 20.859c-.74-.952-4.933-.458-6.8-.212-.564.07-.67-.422-.141-.775 3.347-2.36 8.808-1.656 9.442-.88.634.774-.176 6.27-3.312 8.878-.493.388-.951.176-.74-.352.705-1.762 2.29-5.673 1.55-6.66M58.028 3.312v-2.29c0-.353.247-.564.564-.564h10.217c.317 0 .6.247.6.564V2.96c0 .317-.283.74-.776 1.444l-5.285 7.54c1.973-.035 4.052.247 5.814 1.233.387.212.493.564.528.881v2.431c0 .352-.352.74-.74.528-3.135-1.655-7.328-1.832-10.78.036-.353.176-.74-.176-.74-.529V14.2c0-.352 0-.987.387-1.55l6.13-8.773h-5.32c-.317 0-.599-.247-.599-.564M20.788 17.51h-3.101c-.282-.035-.529-.247-.564-.529V1.057c0-.317.282-.564.599-.564h2.89c.316 0 .528.247.563.529V3.1h.07c.74-2.009 2.185-2.96 4.087-2.96 1.938 0 3.171.951 4.017 2.96.74-2.009 2.466-2.96 4.298-2.96 1.304 0 2.713.528 3.594 1.762.986 1.338.775 3.276.775 5.003v10.076c0 .317-.282.564-.599.564h-3.065c-.317-.035-.564-.282-.564-.564V8.526c0-.669.07-2.36-.07-2.994-.247-1.057-.916-1.375-1.833-1.375-.74 0-1.55.494-1.867 1.304s-.282 2.15-.282 3.065v8.456c0 .317-.282.564-.599.564h-3.1c-.317-.035-.564-.282-.564-.564V8.526c0-1.761.282-4.404-1.902-4.404-2.22 0-2.15 2.537-2.15 4.404v8.456a.62.62 0 0 1-.634.529M78.216.14c4.615 0 7.117 3.946 7.117 8.984 0 4.863-2.749 8.738-7.118 8.738-4.51 0-6.976-3.946-6.976-8.879C71.204 4.016 73.706.14 78.216.14m0 3.277c-2.29 0-2.432 3.135-2.432 5.073s-.035 6.095 2.396 6.095c2.396 0 2.537-3.347 2.537-5.39 0-1.339-.07-2.96-.458-4.228-.352-1.128-1.057-1.55-2.044-1.55m13.07 14.093h-3.1c-.317-.035-.563-.282-.563-.564V.987a.61.61 0 0 1 .599-.529h2.889c.282 0 .493.211.563.458v2.431h.07c.882-2.184 2.08-3.206 4.229-3.206 1.374 0 2.748.493 3.629 1.867.81 1.269.81 3.418.81 4.968v10.042c-.035.281-.282.493-.599.493h-3.1c-.282-.035-.529-.247-.564-.494V8.35c0-1.761.211-4.298-1.938-4.298-.74 0-1.445.493-1.797 1.268-.423.987-.493 1.938-.493 3.03v8.597a.645.645 0 0 1-.634.564M49.89 9.9c0 1.197.036 2.22-.563 3.311-.494.881-1.269 1.41-2.15 1.41-1.197 0-1.902-.916-1.902-2.255 0-2.643 2.36-3.136 4.615-3.136zm3.136 7.575a.64.64 0 0 1-.74.07c-1.021-.846-1.233-1.268-1.797-2.079-1.69 1.727-2.924 2.255-5.108 2.255-2.608 0-4.651-1.62-4.651-4.827 0-2.536 1.374-4.228 3.312-5.073 1.691-.74 4.052-.881 5.848-1.093v-.387c0-.74.07-1.62-.387-2.255-.388-.564-1.092-.81-1.727-.81-1.197 0-2.254.599-2.501 1.867-.07.282-.247.564-.529.564l-2.994-.317c-.247-.07-.529-.247-.458-.635C41.997 1.092 45.273 0 48.233 0c1.516 0 3.489.388 4.686 1.55 1.515 1.41 1.375 3.312 1.375 5.356v4.827c0 1.444.598 2.078 1.162 2.889.212.282.247.634 0 .81-.67.528-1.797 1.515-2.43 2.044M9.195 9.9c0 1.198.036 2.22-.563 3.312-.493.881-1.268 1.41-2.15 1.41-1.197 0-1.902-.916-1.902-2.255 0-2.643 2.36-3.136 4.616-3.136zm3.101 7.576a.64.64 0 0 1-.74.07c-1.021-.846-1.233-1.268-1.797-2.079-1.69 1.727-2.924 2.255-5.108 2.255-2.608 0-4.651-1.62-4.651-4.827 0-2.536 1.374-4.228 3.312-5.073 1.691-.74 4.052-.881 5.848-1.093v-.387c0-.74.07-1.62-.387-2.255-.388-.564-1.092-.81-1.726-.81-1.198 0-2.255.599-2.502 1.867-.07.282-.247.564-.528.564L1.022 5.39c-.247-.07-.529-.247-.458-.635C1.268 1.092 4.545 0 7.504 0c1.516 0 3.489.388 4.687 1.55 1.515 1.41 1.374 3.312 1.374 5.356v4.827c0 1.444.599 2.078 1.162 2.889.212.282.247.634 0 .81-.67.528-1.797 1.515-2.43 2.044" fill="#E2E8F0"/></svg>,
-      <svg key="logo-2" className="mx-14" width="131" height="28" viewBox="0 0 131 28" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M54.48 5.6v16.8h-2.91V9.217h-.04L46.332 22.4h-1.94L39.075 9.217h-.039V22.4H36.36V5.6h4.19l4.812 12.445h.078L50.522 5.6zm2.406 1.283c0-.466.155-.855.504-1.166.35-.311.737-.467 1.203-.467.504 0 .931.156 1.242.467.31.31.504.7.504 1.166 0 .467-.155.856-.504 1.167a1.76 1.76 0 0 1-1.242.467c-.505 0-.893-.156-1.203-.467-.31-.35-.504-.739-.504-1.167m3.143 3.461V22.4h-2.833V10.344zm8.575 9.995c.427 0 .893-.078 1.397-.311.505-.195.97-.467 1.397-.778v2.644c-.466.273-.97.467-1.552.584a9.5 9.5 0 0 1-1.901.194c-1.785 0-3.221-.544-4.308-1.672-1.125-1.128-1.668-2.567-1.668-4.278 0-1.944.582-3.539 1.707-4.783s2.716-1.867 4.812-1.867c.543 0 1.086.078 1.59.195.544.116.97.31 1.281.466v2.723c-.427-.312-.892-.584-1.319-.74-.466-.155-.931-.272-1.397-.272-1.125 0-2.018.35-2.716 1.09-.699.738-1.01 1.71-1.01 2.955 0 1.206.35 2.178 1.01 2.839.66.66 1.552 1.01 2.677 1.01M79.43 10.15c.233 0 .427 0 .621.039q.291.058.466.117v2.877a1.7 1.7 0 0 0-.66-.31c-.31-.079-.62-.156-1.047-.156-.699 0-1.281.31-1.747.894-.465.583-.737 1.478-.737 2.722V22.4h-2.832V10.344h2.832v1.906h.039a3.66 3.66 0 0 1 1.164-1.556 3.4 3.4 0 0 1 1.901-.544m1.242 6.417c0-1.984.582-3.578 1.669-4.745q1.688-1.75 4.656-1.75c1.863 0 3.337.545 4.385 1.672 1.047 1.128 1.59 2.645 1.59 4.55 0 1.945-.581 3.5-1.668 4.667-1.125 1.167-2.638 1.75-4.579 1.75q-2.793 0-4.423-1.633c-1.087-1.128-1.63-2.645-1.63-4.511m2.95-.117c0 1.244.27 2.217.853 2.878.582.66 1.397 1.01 2.444 1.01 1.01 0 1.824-.31 2.367-1.01.544-.661.815-1.634.815-2.956 0-1.283-.271-2.255-.815-2.955-.543-.661-1.358-1.011-2.328-1.011-1.047 0-1.823.35-2.406 1.05-.66.738-.93 1.71-.93 2.994m13.58-2.917c0 .39.117.74.388.973.272.233.815.505 1.708.855 1.125.467 1.94.972 2.367 1.517.465.583.698 1.244.698 2.06 0 1.129-.427 2.023-1.319 2.723-.854.7-2.057 1.011-3.531 1.011-.505 0-1.048-.078-1.669-.194a6.7 6.7 0 0 1-1.552-.467v-2.8c.504.35 1.087.661 1.669.856s1.125.31 1.63.31c.62 0 1.125-.077 1.396-.271.31-.195.466-.467.466-.895 0-.389-.155-.7-.466-1.011-.31-.272-.931-.583-1.785-.933-1.047-.428-1.785-.934-2.212-1.478-.426-.545-.66-1.245-.66-2.1q0-1.633 1.281-2.684c.854-.7 1.98-1.05 3.337-1.05.427 0 .893.04 1.397.156.505.117.97.233 1.32.35v2.761a8.3 8.3 0 0 0-1.32-.66 4.1 4.1 0 0 0-1.474-.273c-.543 0-.97.117-1.242.311-.272.272-.427.544-.427.933m6.364 3.034c0-1.984.582-3.578 1.669-4.745q1.687-1.75 4.656-1.75c1.863 0 3.337.545 4.385 1.672 1.047 1.128 1.591 2.645 1.591 4.55 0 1.945-.582 3.5-1.669 4.667-1.125 1.167-2.638 1.75-4.579 1.75q-2.793 0-4.423-1.633c-1.048-1.128-1.63-2.645-1.63-4.511m2.949-.117c0 1.244.272 2.217.854 2.878.582.66 1.397 1.01 2.444 1.01 1.009 0 1.824-.31 2.367-1.01.544-.661.815-1.634.815-2.956 0-1.283-.271-2.255-.815-2.955-.543-.661-1.358-1.011-2.328-1.011-1.048 0-1.824.35-2.406 1.05-.62.738-.931 1.71-.931 2.994m18.781-3.772h-4.23V22.4h-2.871v-9.722h-2.018v-2.334h2.018V8.672c0-1.244.427-2.294 1.242-3.11.814-.818 1.862-1.206 3.143-1.206.349 0 .659.038.931.038s.504.078.698.156V7a5 5 0 0 0-.504-.194 2.6 2.6 0 0 0-.815-.117c-.582 0-1.048.194-1.358.544s-.466.934-.466 1.634v1.439h4.23V7.583l2.833-.855v3.578H131v2.333h-2.871v5.639c0 .739.155 1.244.388 1.555q.407.468 1.28.467q.232 0 .582-.117c.233-.077.427-.155.582-.272v2.333c-.194.117-.465.195-.892.273a6.7 6.7 0 0 1-1.242.116q-1.804 0-2.677-.933c-.582-.622-.893-1.594-.893-2.878zM13.27 0H0v13.3h13.27zm14.668 0h-13.27v13.3h13.27zM13.27 14.7H0V28h13.27zm14.668 0h-13.27V28h13.27z" fill="#E2E8F0"/></svg>,
-      <svg key="logo-3" className="mx-14" width="62" height="24" viewBox="0 0 62 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M4.457.333H0V4.79h4.457zm-.111 23.223V7.503H.127v16.053zm28.045.158v-3.933c-.618 0-1.142-.032-1.523-.096-.444-.063-.777-.222-.999-.444s-.365-.54-.444-.952c-.064-.396-.095-.92-.095-1.554V11.12h3.061V7.503H29.33V1.237h-4.235v15.53c0 1.316.11 2.427.333 3.315.222.872.602 1.586 1.126 2.125.523.54 1.221.92 2.062 1.158.857.238 1.935.35 3.22.35zm24.238-.158V0h-4.235v23.556zM21.018 9.073C19.844 7.804 18.194 7.17 16.1 7.17c-1.015 0-1.935.206-2.776.618a5.94 5.94 0 0 0-2.093 1.714l-.238.301v-2.3H6.82v16.053h4.204v-8.55.587-.286c.047-1.507.412-2.617 1.11-3.33.745-.762 1.65-1.143 2.68-1.143 1.222 0 2.158.38 2.777 1.11.602.73.92 1.761.92 3.078v8.518h4.267v-9.105c.015-2.284-.587-4.093-1.761-5.362m29.187 6.425a8.8 8.8 0 0 0-.603-3.252 8.7 8.7 0 0 0-1.697-2.65 7.7 7.7 0 0 0-2.618-1.776c-1.015-.428-2.141-.634-3.362-.634a8.3 8.3 0 0 0-3.268.65c-1.015.444-1.904 1.031-2.65 1.777a8.3 8.3 0 0 0-1.776 2.649c-.444 1.015-.65 2.11-.65 3.267s.206 2.253.618 3.268a8.2 8.2 0 0 0 1.73 2.649 7.9 7.9 0 0 0 2.68 1.777c1.047.444 2.205.666 3.442.666 3.585 0 5.806-1.634 7.139-3.157l-3.046-2.316c-.635.762-2.157 1.793-4.06 1.793-1.19 0-2.174-.27-2.92-.825-.745-.54-1.253-1.3-1.522-2.237l-.048-.142h12.61zm-12.58-1.476c0-1.173 1.35-3.22 4.252-3.235 2.903 0 4.267 2.046 4.267 3.22zm23.826 7.44a1.5 1.5 0 0 0-.332-.492 1.58 1.58 0 0 0-1.095-.46c-.222 0-.412.047-.602.127-.19.079-.35.19-.492.333a1.58 1.58 0 0 0-.46 1.095c0 .221.047.412.127.602.079.19.19.349.333.492a1.58 1.58 0 0 0 1.094.46c.222 0 .413-.048.603-.127.19-.08.349-.19.492-.333a1.58 1.58 0 0 0 .46-1.094 1.6 1.6 0 0 0-.127-.604m-.253 1.11a1.2 1.2 0 0 1-.27.412 1.2 1.2 0 0 1-.412.27 1.3 1.3 0 0 1-.508.095 1.4 1.4 0 0 1-.507-.095 1.2 1.2 0 0 1-.413-.27 1.2 1.2 0 0 1-.27-.412 1.3 1.3 0 0 1-.094-.508c0-.174.031-.349.095-.507.063-.159.158-.302.27-.413a1.2 1.2 0 0 1 .412-.27 1.3 1.3 0 0 1 .507-.095c.175 0 .35.032.508.096a1.2 1.2 0 0 1 .682.682c.063.159.095.317.095.507.016.19-.032.35-.095.508m-.888-.38a.5.5 0 0 0 .301-.144.46.46 0 0 0 .127-.349c0-.174-.047-.3-.159-.396-.095-.095-.27-.143-.475-.143h-.698v1.793h.333v-.73h.238l.444.73h.349zm-.175-.255h-.396v-.507h.396c.048 0 .096.016.143.032.048.015.08.047.095.079.016.032.032.08.032.143a.3.3 0 0 1-.032.142.4.4 0 0 1-.095.08.5.5 0 0 1-.143.031" fill="#E2E8F0"/></svg>,
-      <svg key="logo-4" className="mx-14" width="114" height="25" viewBox="0 0 114 25" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M61.475 8.16h2.528v7.03c0 3.57-1.967 5.616-5.393 5.616-3.39 0-5.34-2.011-5.34-5.517v-7.12h2.528v7.04c0 2.082 1.023 3.194 2.847 3.194s2.83-1.085 2.83-3.106zm-14.238 5.02h-5.714V8.16h-2.527v12.46h2.527v-5.065h5.705v5.064h2.527V8.16h-2.527v5.02zm63.291-5.02v12.441h2.492V8.161zm-9.923 7.093h4.601v-2.27h-4.601V10.43h6.675V8.17h-9.167v12.44h9.407v-2.27h-6.915zm-9.914 1.468-2.83-8.57h-2.064l-2.83 8.57-2.75-8.56H77.53l4.342 12.45h2.092l2.83-8.18 2.83 8.18h2.109l4.334-12.45H93.44zm-17.656-8.49 5.438 12.38H75.82L74.7 18.02h-5.705l-.08.177-1.05 2.412h-2.58l5.49-12.45h2.207zm.606 7.244-1.798-4.173-1.789 4.173-.124.285h3.826zm-59.526 3.818c.035-.026.044-.08.026-.124A74.7 74.7 0 0 0 5.02 4.36S2.154 7.084 2.359 9.816A4.8 4.8 0 0 0 4.023 13.1c2.5 2.438 8.552 5.517 9.958 6.22a.12.12 0 0 0 .133-.027m-.935 2.083a.14.14 0 0 0-.133-.09l-10.074.348c1.094 1.949 2.936 3.462 4.85 2.999 1.326-.33 4.316-2.42 5.304-3.133.08-.062.053-.115.053-.124m.151-.899c.054-.08-.035-.151-.035-.151C8.873 17.336.294 12.744.294 12.744a5.963 5.963 0 0 0 5.375 7.804c.151.027 5.99 0 7.556-.009a.17.17 0 0 0 .106-.062M14 .009c-.436.035-1.62.311-1.62.311-2.67.686-3.301 3.115-3.301 3.115-.49 1.522.008 3.204.008 3.204.89 3.951 5.269 10.456 6.212 11.818.062.071.116.044.116.044.053-.017.098-.062.098-.124C16.972 3.853 13.999.009 13.999.009m3.337 18.475c.053.017.116 0 .142-.054.97-1.397 5.322-7.867 6.212-11.8 0 0 .48-1.905.018-3.204 0 0-.659-2.465-3.328-3.115 0 0-.766-.195-1.584-.311 0 0-2.99 3.844-1.531 18.368-.01.053.026.098.071.116m2.385 2.812a.18.18 0 0 0-.116.08c-.009.053 0 .098.036.133.961.694 3.889 2.741 5.295 3.133 0 0 2.607.89 4.868-3zm12.77-8.57s-8.56 4.6-12.992 7.59c-.045.036-.072.09-.054.143 0 0 .045.08.107.08 1.584 0 7.582.01 7.742-.018a5.8 5.8 0 0 0 1.735-.4s2.136-.676 3.24-3.106c0 0 .988-1.975.222-4.29M18.69 19.293a.12.12 0 0 0 .133.01c1.442-.722 7.449-3.774 9.932-6.203 0 0 1.575-1.264 1.655-3.302.178-2.821-2.661-5.437-2.661-5.437s-5.25 6.363-9.104 14.772a.18.18 0 0 0 .045.16" fill="#E2E8F0"/></svg>,
-      <svg key="logo-5" className="mx-14" width="103" height="25" viewBox="0 0 103 25" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M91.39 8.325c.58 0 1.056-.301 1.12-.69l.573-6.47c0-.64-.75-1.165-1.692-1.165-.94 0-1.689.525-1.689 1.165l.572 6.47c.063.389.54.69 1.118.69zm-3.497 2.02c.29-.5.269-1.064-.038-1.314l-5.318-3.73c-.553-.32-1.382.065-1.852.88-.472.816-.389 1.726.163 2.046l5.888 2.742c.368.136.87-.126 1.159-.627zm6.997-.003c.29.501.79.764 1.158.627l5.888-2.741c.555-.32.634-1.23.166-2.046-.473-.815-1.303-1.201-1.855-.881l-5.318 3.73c-.304.25-.327.814-.038 1.315zm-3.5 6.065c.58 0 1.056.299 1.12.688l.573 6.47c0 .64-.75 1.165-1.692 1.165-.94 0-1.689-.524-1.689-1.166l.572-6.469c.063-.39.54-.688 1.118-.688zm3.5-2.021c.29-.503.79-.763 1.158-.625l5.888 2.74c.555.32.634 1.232.166 2.047-.473.813-1.303 1.2-1.855.88l-5.318-3.727c-.304-.252-.327-.816-.038-1.316h-.002m-6.996 0c.29.5.269 1.065-.038 1.317l-5.318 3.727c-.553.32-1.382-.068-1.852-.88-.472-.816-.389-1.727.163-2.048l5.888-2.74c.368-.138.87.123 1.159.625zm-30.047 1.303c0 .199-.018.403-.072.583-.226.747-1 1.379-1.967 1.379-.806 0-1.447-.459-1.447-1.426 0-1.482 1.63-1.89 3.486-1.88zm2.911-2.581c0-2.443-1.044-4.593-4.57-4.593-1.81 0-3.248.509-4.032.962l.575 1.964c.716-.453 1.859-.827 2.94-.827 1.788-.005 2.081 1.013 2.081 1.664v.155c-3.899-.006-6.364 1.344-6.364 4.095 0 1.68 1.255 3.254 3.438 3.254 1.34 0 2.464-.535 3.136-1.393h.067s.444 1.863 2.9 1.15c-.128-.775-.17-1.602-.17-2.597zM0 5.19s2.548 10.44 2.955 12.135c.475 1.978 1.33 2.706 3.795 2.214l1.592-6.473c.403-1.609.673-2.756.933-4.39h.045c.183 1.652.442 2.786.774 4.395 0 0 .647 2.94.979 4.482s1.258 2.516 3.673 1.986l3.791-14.35h-3.06l-1.295 6.204c-.348 1.806-.664 3.218-.907 4.87H5.32c-.25-1.503-.58-3.404-.939-5.217 0 0-.856-4.409-1.157-5.929zm24.326 10.5c0 .199-.018.403-.073.583-.225.747-1 1.379-1.967 1.379-.807 0-1.447-.459-1.447-1.426 0-1.482 1.63-1.89 3.487-1.88zm2.91-2.581c0-2.443-1.043-4.593-4.57-4.593-1.81 0-3.248.509-4.032.962l.574 1.964c.716-.453 1.859-.827 2.94-.827 1.79-.005 2.083 1.013 2.083 1.664v.155c-3.9-.006-6.365 1.344-6.365 4.095 0 1.68 1.255 3.254 3.436 3.254 1.343 0 2.465-.535 3.138-1.393h.066s.446 1.863 2.9 1.15c-.128-.775-.17-1.602-.17-2.597zm4.858 3.385V5.189H29.18v14.35h2.914zM70.224 5.19v10.586c0 1.46.275 2.482.862 3.108.514.547 1.36.9 2.373.9.862 0 1.71-.164 2.11-.312l-.038-2.277a4.5 4.5 0 0 1-1.107.131c-.993 0-1.326-.636-1.326-1.946v-4.05h2.539V8.581h-2.538V5.19zM62.7 8.759v10.78h3.007v-5.52c0-.298.018-.558.065-.795.223-1.157 1.107-1.896 2.377-1.896.348 0 .597.038.867.076V8.582a3 3 0 0 0-.662-.066c-1.122 0-2.398.724-2.934 2.277h-.081V8.759zm-28.565 0v10.78h2.93v-6.321c0-.297.035-.61.137-.883.243-.636.835-1.382 1.78-1.382 1.183 0 1.736 1 1.736 2.442v6.144h2.927V13.14c0-.283.038-.624.122-.874.24-.724.878-1.313 1.757-1.313 1.199 0 1.774.982 1.774 2.679v5.907h2.929v-6.35c0-3.349-1.7-4.674-3.62-4.674-.85 0-1.52.213-2.128.584q-.766.47-1.365 1.344h-.043c-.463-1.162-1.552-1.928-2.972-1.928-1.823 0-2.642.925-3.14 1.708h-.043V8.76z" fill="#E2E8F0"/></svg>,
-    ];
-
-    const faqs = [
-      { question: 'How does the AI website generator work?', answer: 'Simply describe your website idea in natural language, and our AI generates a complete website with layouts, content, and styling in minutes.' },
-      { question: 'Do I need coding experience?', answer: 'No. The platform is designed for everyone—from beginners to developers. Just describe what you want.' },
-      { question: 'Can I customize the generated website?', answer: 'Yes. You can modify layouts, colors, text, images, and components after generation.' },
-      { question: 'Is the generated website responsive?', answer: 'Yes. Every generated website is optimized for desktop, tablet, and mobile devices.' }
-    ];
-
-    const testimonials = [
-      { name: 'Liam Brooks', handle: '@liambrooks', date: 'April 20, 2025', image: 'https://images.unsplash.com/photo-1633332755192-727a05c4013d?q=80&w=200', quote: 'Setup was ridiculously easy. Within 10 minutes, we were running live with a beautiful website that felt tailored to our brand.' },
-      { name: 'Sophia Carter', handle: '@sophiacodes', date: 'May 10, 2025', image: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?q=80&w=200', quote: 'This SaaS app has completely streamlined our onboarding process and helped us publish faster than ever before.' },
-      { name: 'Ethan Walker', handle: '@ethanwrites', date: 'June 5, 2025', image: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?q=80&w=200', quote: 'We’ve tried several tools, but nothing comes close in terms of speed, design quality, and ease of use.' },
-      { name: 'Maya Patel', handle: '@mayapatel', date: 'July 8, 2025', image: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?q=80&w=200', quote: 'The automation features alone have saved our team countless hours while keeping the website polished and responsive.' },
-      { name: 'Ava Morgan', handle: '@avamorgan', date: 'August 14, 2025', image: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?q=80&w=200', quote: 'The templates are stunning and the customization workflow is incredibly intuitive for both designers and developers.' },
-      { name: 'Noah Reed', handle: '@noahreed', date: 'September 2, 2025', image: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?q=80&w=200', quote: 'From concept to launch, the experience was smooth and the results looked like a premium agency build.' },
-    ];
-
-    const getTestimonialCardClasses = (index: number) => {
-      const variants = [
-        'from-indigo-500/20 via-slate-900/85 to-slate-950/90',
-        'from-fuchsia-500/20 via-slate-900/85 to-slate-950/90',
-        'from-sky-500/20 via-slate-900/85 to-slate-950/90',
-        'from-emerald-500/20 via-slate-900/85 to-slate-950/90',
-        'from-amber-500/20 via-slate-900/85 to-slate-950/90',
-        'from-violet-500/20 via-slate-900/85 to-slate-950/90',
-      ];
-
-      return `w-[280px] shrink-0 rounded-[22px] border border-white/10 bg-gradient-to-br ${variants[index % variants.length]} p-5 shadow-[0_20px_55px_-18px_rgba(0,0,0,0.65)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-1 hover:border-white/20 hover:shadow-[0_30px_80px_-24px_rgba(99,102,241,0.45)]`;
-    };
-
-     const onSubmitHandler = async (e : FormEvent) => {
-
-    e.preventDefault();
-    try {
-      if(!session?.user){
-        return toast.error('Please sign in to create a project')
-      } else if(!input.trim()){
-        return toast.error('Please enter a message')
-      }
-      setLoading(true)
-      const {data} = await api.post('/api/user/project',{initial_prompt: input});
-      setLoading(false);
-      navigate(`/projects/${data.projectId}`)
-    } catch (error : any) {
-      setLoading(false);
-      toast.error(error?.response?.data?.message || error.message);
-      console.log(error);
-    }
-
-        
-        // Simulate API Call
-        setTimeout(() =>{
-            setLoading(false)
-        },3000
-    
-    
-    )
-  }
-
-
-    return (
-        <>
-        <style>{`
-          @keyframes marqueeScroll {
-            0% {
-              transform: translateX(0%);
-            }
-            100% {
-              transform: translateX(-50%);
-            }
-          }
-          @keyframes marqueeLeft {
-            0% {
-              transform: translateX(0%);
-            }
-            100% {
-              transform: translateX(-50%);
-            }
-          }
-          @keyframes marqueeRight {
-            0% {
-              transform: translateX(-50%);
-            }
-            100% {
-              transform: translateX(0%);
-            }
-          }
-          .marquee-inner {
-            animation: marqueeScroll 35s linear infinite;
-          }
-          .marquee-row-left {
-            animation: marqueeLeft 28s linear infinite;
-          }
-          .marquee-row-right {
-            animation: marqueeRight 28s linear infinite;
-          }
-        `}</style>
-
-      <section className="flex flex-col items-center text-white text-sm pb-20 px-4 font-poppins">
-          {/* BACKGROUND IMAGE */}
-          <div aria-hidden className="absolute inset-0 -z-10 hero-bg" />
-
-          <h1 className="text-center text-[40px] leading-[48px] md:text-6xl md:leading-[70px] mt-16 font-semibold max-w-3xl">
-          Turn thoughts into websites instantly, with AI.
-        </h1>
-
-        <p className="text-center text-base max-w-md mt-2">
-          Create, customize and publish faster than ever with our AI Site Builder .
-        </p>
-
-        <form onSubmit={onSubmitHandler} className="bg-white/10 max-w-2xl w-full rounded-xl p-4 mt-10 border border-indigo-600/70 focus-within:ring-2 ring-indigo-500 transition-all">
-          <textarea value={input} onChange={e => setInput(e.target.value)} className="bg-transparent outline-none text-gray-300 resize-none w-full" rows={4} placeholder={`${placeholderText}${showCursor ? '▎' : ''}`} required />
-          <button className="ml-auto flex items-center gap-2 bg-gradient-to-r from-[#CB52D4] to-indigo-600 rounded-md px-4 py-2">
-            { !loading ? 'Create with AI' : (
-                <>
-                Creating <Loader2Icon className='animate-spin size-4 text-white' />
-                </>
-            )
-            
-            
-            }
-          </button>
-        </form>
-
-        <div className="overflow-hidden w-full relative max-w-5xl mx-auto select-none mt-16">
-          <div className="absolute left-0 top-0 h-full w-20 z-10 pointer-events-none bg-gradient-to-r from-[#0f0a1a] to-transparent"></div>
-
-          <div className="marquee-inner flex will-change-transform" style={{ minWidth: '200%' }}>
-            {[...logos, ...logos].map((logo, index) => (
-              <div key={`logo-${index}`} className="flex items-center">
-                {logo}
-              </div>
-            ))}
-          </div>
-
-          <div className="absolute right-0 top-0 h-full w-20 md:w-40 z-10 pointer-events-none bg-gradient-to-l from-[#0f0a1a] to-transparent"></div>
-        </div>
-
-        <section className="w-full max-w-5xl mx-auto mt-20 px-4">
-          <div className="flex flex-col items-center text-center">
-            <p className="text-base font-medium text-slate-300">FAQ</p>
-            <h2 className="mt-2 text-3xl font-semibold text-white md:text-4xl">Frequently Asked Questions</h2>
-            <p className="mt-4 max-w-sm text-sm text-slate-400">
-              Proactively answering FAQs boosts user confidence and cuts down on support tickets.
-            </p>
-
-            <div className="mt-8 flex w-full max-w-xl flex-col items-start gap-4 text-left">
-              {faqs.map((faq, index) => {
-                const isOpen = openFaq === index;
-
-                return (
-                  <div key={faq.question} className="flex w-full flex-col items-start">
-                    <button
-                      type="button"
-                      onClick={() => setOpenFaq(isOpen ? null : index)}
-                      className="flex w-full items-center justify-between rounded-3xl border border-white/10 bg-white/5/20 p-4 backdrop-blur-sm transition-all duration-200 hover:border-white/20 hover:bg-white/10"
-                    >
-                      <h3 className="text-sm text-white">{faq.question}</h3>
-                      <svg className={`faq-icon transition-all duration-500 ease-in-out ${isOpen ? 'rotate-180' : ''}`} width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <path d="m4.5 7.2 3.793 3.793a1 1 0 0 0 1.414 0L13.5 7.2" stroke="#E2E8F0" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                    </button>
-                    <p className={`overflow-hidden px-4 text-sm text-slate-400 transition-all duration-500 ease-in-out ${isOpen ? 'max-h-[300px] translate-y-0 pt-4 opacity-100' : 'max-h-0 -translate-y-2 opacity-0'}`}>
-                      {faq.answer}
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
-        <section className="w-full mt-20">
-          <div className="mx-auto max-w-5xl px-4 text-center mb-8">
-            <h2 className="text-4xl font-semibold text-white">Don&apos;t just take our words</h2>
-            <p className="mx-auto mt-4 max-w-2xl text-sm text-slate-300">
-              Hear what our users say about us. We&apos;re always looking for ways to improve. If you have a positive experience with us, leave a review.
-            </p>
-          </div>
-
-          <div className="relative w-full overflow-hidden">
-            <div className="pointer-events-none absolute left-0 top-0 z-10 h-full w-20 bg-gradient-to-r from-[#0f0a1a] to-transparent" />
-            <div className="marquee-row-left flex w-max gap-6 pb-4">
-              {[...testimonials, ...testimonials].map((testimonial, index) => (
-                <div key={`${testimonial.handle}-${index}`} className={getTestimonialCardClasses(index)}>
-                  <div className="flex items-center gap-3">
-                    <img src={testimonial.image} alt={testimonial.name} className="h-11 w-11 rounded-full object-cover" />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1">
-                        <p className="text-sm font-semibold text-white">{testimonial.name}</p>
-                        <svg className="mt-0.5" width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
-                          <path fillRule="evenodd" clipRule="evenodd" d="M4.555.72a4 4 0 0 1-.297.24c-.179.12-.38.202-.59.244a4 4 0 0 1-.38.041c-.48.039-.721.058-.922.129a1.63 1.63 0 0 0-.992.992c-.071.2-.09.441-.129.922a4 4 0 0 1-.041.38 1.6 1.6 0 0 1-.245.59 3 3 0 0 1-.239.297c-.313.368-.47.551-.56.743-.213.444-.213.96 0 1.404.09.192.247.375.56.743.125.146.187.219.24.297.12.179.202.38.244.59.018.093.026.189.041.38.039.48.058.721.129.922.163.464.528.829.992.992.2.071.441.09.922.129.191.015.287.023.38.041.21.042.411.125.59.245.078.052.151.114.297.239.368.313.551.47.743.56.444.213.96.213 1.404 0 .192-.09.375-.247.743-.56.146-.125.219-.187.297-.24.179-.12.38-.202.59-.244a4 4 0 0 1 .38-.041c.48-.039.721-.058.922-.129.464-.163.829-.528.992-.992.071-.2.09-.441.129-.922a4 4 0 0 1 .041-.38c.042-.21.125-.411.245-.59.052-.078.114-.151.239-.297.313-.368.47-.551.56-.743.213-.444.213-.96 0-1.404-.09-.192-.247-.375-.56-.743a4 4 0 0 1-.24-.297 1.6 1.6 0 0 1-.244-.59 3 3 0 0 1-.041-.38c-.039-.48-.058-.721-.129-.922a1.63 1.63 0 0 0-.992-.992c-.2-.071-.441-.09-.922-.129a4 4 0 0 1-.38-.041 1.6 1.6 0 0 1-.59-.245A3 3 0 0 1 7.445.72C7.077.407 6.894.25 6.702.16a1.63 1.63 0 0 0-1.404 0c-.192.09-.375.247-.743.56m4.07 3.998a.488.488 0 0 0-.691-.69l-2.91 2.91-.958-.957a.488.488 0 0 0-.69.69l1.302 1.302c.19.191.5.191.69 0z" fill="#60A5FA" />
-                        </svg>
-                      </div>
-                      <p className="text-xs text-slate-400">{testimonial.handle}</p>
-                    </div>
-                  </div>
-                  <p className="mt-5 text-sm leading-7 text-slate-300">{testimonial.quote}</p>
-                  <div className="mt-5 flex items-center justify-between text-xs text-slate-500">
-                    <div className="flex items-center gap-1">
-                      <span>Posted on</span>
-                      <a href="https://x.com" target="_blank" rel="noreferrer" className="text-slate-400 hover:text-slate-200">
-                        <svg width="11" height="10" viewBox="0 0 11 10" fill="none" xmlns="http://www.w3.org/2000/svg">
-                          <path d="m.027 0 4.247 5.516L0 10h.962l3.742-3.926L7.727 10H11L6.514 4.174 10.492 0H9.53L6.084 3.616 3.3 0zM1.44.688h1.504l6.64 8.624H8.082z" fill="currentColor" />
-                        </svg>
-                      </a>
-                    </div>
-                    <p>{testimonial.date}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="pointer-events-none absolute right-0 top-0 z-10 h-full w-20 md:w-40 bg-gradient-to-l from-[#0f0a1a] to-transparent" />
-          </div>
-
-          <div className="relative mt-3 w-full overflow-hidden">
-            <div className="pointer-events-none absolute left-0 top-0 z-10 h-full w-20 bg-gradient-to-r from-[#0f0a1a] to-transparent" />
-            <div className="marquee-row-right flex w-max gap-6">
-              {[...testimonials, ...testimonials].map((testimonial, index) => (
-                <div key={`${testimonial.handle}-reverse-${index}`} className={getTestimonialCardClasses(index)}>
-                  <div className="flex items-center gap-3">
-                    <img src={testimonial.image} alt={testimonial.name} className="h-11 w-11 rounded-full object-cover" />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1">
-                        <p className="text-sm font-semibold text-white">{testimonial.name}</p>
-                        <svg className="mt-0.5" width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
-                          <path fillRule="evenodd" clipRule="evenodd" d="M4.555.72a4 4 0 0 1-.297.24c-.179.12-.38.202-.59.244a4 4 0 0 1-.38.041c-.48.039-.721.058-.922.129a1.63 1.63 0 0 0-.992.992c-.071.2-.09.441-.129.922a4 4 0 0 1-.041.38 1.6 1.6 0 0 1-.245.59 3 3 0 0 1-.239.297c-.313.368-.47.551-.56.743-.213.444-.213.96 0 1.404.09.192.247.375.56.743.125.146.187.219.24.297.12.179.202.38.244.59.018.093.026.189.041.38.039.48.058.721.129.922.163.464.528.829.992.992.2.071.441.09.922.129.191.015.287.023.38.041.21.042.411.125.59.245.078.052.151.114.297.239.368.313.551.47.743.56.444.213.96.213 1.404 0 .192-.09.375-.247.743-.56.146-.125.219-.187.297-.24.179-.12.38-.202.59-.244a4 4 0 0 1 .38-.041c.48-.039.721-.058.922-.129.464-.163.829-.528.992-.992.071-.2.09-.441.129-.922a4 4 0 0 1 .041-.38c.042-.21.125-.411.245-.59.052-.078.114-.151.239-.297.313-.368.47-.551.56-.743.213-.444.213-.96 0-1.404-.09-.192-.247-.375-.56-.743a4 4 0 0 1-.24-.297 1.6 1.6 0 0 1-.244-.59 3 3 0 0 1-.041-.38c-.039.48-.058.721-.129.922a1.63 1.63 0 0 0-.992.992c-.2.071-.441.09-.922.129a4 4 0 0 1-.38.041 1.6 1.6 0 0 1-.59.245A3 3 0 0 1 7.445.72C7.077.407 6.894.25 6.702.16a1.63 1.63 0 0 0-1.404 0c-.192.09-.375.247-.743.56m4.07 3.998a.488.488 0 0 0-.691-.69l-2.91 2.91-.958-.957a.488.488 0 0 0-.69.69l1.302 1.302c.19.191.5.191.69 0z" fill="#60A5FA" />
-                        </svg>
-                      </div>
-                      <p className="text-xs text-slate-400">{testimonial.handle}</p>
-                    </div>
-                  </div>
-                  <p className="mt-5 text-sm leading-7 text-slate-300">{testimonial.quote}</p>
-                  <div className="mt-5 flex items-center justify-between text-xs text-slate-500">
-                    <div className="flex items-center gap-1">
-                      <span>Posted on</span>
-                      <a href="https://x.com" target="_blank" rel="noreferrer" className="text-slate-400 hover:text-slate-200">
-                        <svg width="11" height="10" viewBox="0 0 11 10" fill="none" xmlns="http://www.w3.org/2000/svg">
-                          <path d="m.027 0 4.247 5.516L0 10h.962l3.742-3.926L7.727 10H11L6.514 4.174 10.492 0H9.53L6.084 3.616 3.3 0zM1.44.688h1.504l6.64 8.624H8.082z" fill="currentColor" />
-                        </svg>
-                      </a>
-                    </div>
-                    <p>{testimonial.date}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="pointer-events-none absolute right-0 top-0 z-10 h-full w-20 md:w-40 bg-gradient-to-l from-[#0f0a1a] to-transparent" />
-          </div>
-        </section>
-
-      </section>
-      <Footer />
-    </>
-  )
+        const media = window.matchMedia(query)
+        const change = () => setMatches(media.matches)
+        media.addEventListener('change', change)
+        return () => media.removeEventListener('change', change)
+    }, [])
+    return matches
 }
 
-export default Home;
+// Weaves the sample sites one after another
+const cycle = (engine: Engine) => {
+    let index = 0
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout>
+    const next = async () => {
+        if (document.hidden) {
+            timer = setTimeout(next, 2000)
+            return
+        }
+        const texture = await engine.load(cloths[index % cloths.length]).catch(() => null)
+        if (stopped) return
+        if (texture) {
+            if (index === 0) engine.show(texture)
+            else engine.swap(texture)
+        }
+        index++
+        timer = setTimeout(next, 7000)
+    }
+    next()
+    return () => {
+        stopped = true
+        clearTimeout(timer)
+    }
+}
 
+const questions = [
+    ['What do I get?', 'One complete HTML page with its styling and scripts inside. Publish it here with a link, or download the file and host it anywhere.'],
+    ['Do I need to code?', 'No. Click any text, color or picture to change it, or ask for a change in plain words. If you do code, the source is one tab away.'],
+    ['Can I undo a change?', 'Yes. Every change is kept as a version, and you can go back to any of them.'],
+    ['What if it goes wrong?', 'Credits are only used when you get a result. If a build fails or you stop it, it costs nothing.'],
+]
 
+const Home = () => {
+    const engine = useRef<Engine | null>(null)
+    const isWide = useWide()
+    const [published, setPublished] = useState<ProjectSummary[]>([])
+
+    useEffect(() => {
+        api.get('/api/project/published')
+            .then(({ data }) => setPublished(data.projects.slice(0, 3)))
+            .catch(() => { /* the section stays hidden */ })
+    }, [])
+
+    return (
+        <main>
+            <section className="relative overflow-hidden bg-saffron text-dye">
+                <div className="absolute inset-0 bg-[radial-gradient(90%_80%_at_75%_35%,#ffd35e,transparent_70%)]" aria-hidden />
+                <Loom layout={isWide ? wide : tall} fallback={cloths[0]} className="absolute inset-0 size-full"
+                    onReady={(loom) => {
+                        engine.current = loom
+                        const stop = cycle(loom)
+                        return () => { stop(); engine.current = null }
+                    }} />
+                <div className="pointer-events-none relative mx-auto flex min-h-[max(100svh,46rem)] max-w-[1500px] flex-col justify-end px-5 pb-8 pt-[96vw] sm:pt-[70vw] md:px-10 lg:justify-center lg:pb-10 lg:pt-24">
+                    <div className="pointer-events-auto lg:w-[min(41rem,48%)]">
+                        <h1 className="display text-[clamp(2.7rem,5.6vw,5.6rem)]">Your words, woven into a website</h1>
+                        <p className="mb-7 mt-5 max-w-lg text-lg font-medium">Describe what you need. Watch it get built, click anything to change it, then publish it with a link.</p>
+                        <PromptBox onType={() => engine.current?.pulse()} />
+                    </div>
+                </div>
+            </section>
+
+            <section className="bg-pink text-dye" aria-labelledby="try">
+                <div className="mx-auto max-w-[1500px] px-5 py-20 md:px-10 md:py-28">
+                    <h2 id="try" className="display text-[clamp(2.2rem,5vw,4.5rem)]">Go on, pull a thread</h2>
+                    <p className="mb-9 mt-4 max-w-xl text-lg font-medium">This is the real editor on a sample page. Click the headline, a button or the background and change it.</p>
+                    <Suspense fallback={<Spinner />}><TryEditor /></Suspense>
+                </div>
+            </section>
+
+            {published.length > 0 && (
+                <section className="mx-auto max-w-[1500px] px-5 py-20 md:px-10 md:py-28" aria-labelledby="made">
+                    <div className="mb-12 flex flex-wrap items-end justify-between gap-5">
+                        <h2 id="made" className="display text-[clamp(2.2rem,5vw,4.5rem)]">Made here lately</h2>
+                        <Link to="/community" className="btn btn-line">See all</Link>
+                    </div>
+                    <div className="grid gap-x-10 gap-y-14 sm:grid-cols-2 lg:grid-cols-3">
+                        {published.map((project) => (
+                            <Tapestry key={project.id} to={`/view/${project.id}`} title={project.name} source={`/api/project/published/${project.id}`}>
+                                <p className="text-haze">by {project.user?.name}</p>
+                            </Tapestry>
+                        ))}
+                    </div>
+                </section>
+            )}
+
+            <section className="bg-cobalt text-silk" aria-labelledby="faq">
+                <div className="mx-auto grid max-w-[1500px] gap-10 px-5 py-20 md:px-10 md:py-28 lg:grid-cols-[1fr_1.3fr]">
+                    <h2 id="faq" className="display text-[clamp(2.2rem,5vw,4.5rem)]">Good to know</h2>
+                    <div>
+                        {questions.map(([question, answer]) => (
+                            <details key={question} className="group border-t border-silk/35 py-5 last:border-b">
+                                <summary className="flex cursor-pointer list-none items-center justify-between gap-5 text-xl font-bold">
+                                    {question}
+                                    <span className="text-3xl font-normal leading-none transition-transform group-open:rotate-45" aria-hidden>+</span>
+                                </summary>
+                                <p className="mt-3 max-w-xl text-lg">{answer}</p>
+                            </details>
+                        ))}
+                    </div>
+                </div>
+            </section>
+        </main>
+    )
+}
+
+export default Home

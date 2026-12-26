@@ -1,383 +1,190 @@
-import { Request, Response} from 'express'
-import prisma from '../lib/prisma.js'
-import groq from '../configs/openai.js'
+import { Request, Response } from 'express';
+import prisma from '../lib/prisma';
+import { HttpError } from '../lib/http';
+import { insertInHead, STORAGE_SHIM } from '../lib/html';
+import { assertCanStart, cancelJob, jobStatus, startGeneration, startRevision } from '../services/jobs';
 
-// Controller Function to Make Revision
-export const  makeRevision = async (req: Request, res: Response) => {
-    const userId = req.userId;
-    try{
-            const {projectId} = req.params;
-            const {message} = req.body;
+const MAX_CODE = 2_000_000;
 
-            const user = await prisma.user.findUnique({
-                where: {id: userId}
-            })
-
-            if(!userId || !user){
-                return res.status(401).json({ message: 'Unauthorized'});
-            }
-
-            if(user.credits < 5){
-                return res.status(403).json({message: 'add more credits to make changes'});
-            }
-
-            if(!message || message.trim() === ''){
-                return res.status(400).json({message: 'Please Enter a valid prompt'});
-            }
-            
-
-            const currentProject = await prisma.websiteProject.findFirst({
-                where: {id: projectId, userId},
-                include: {versions: true}
-            })
-
-            if(!currentProject){
-                return res.status(404).json({message: 'Project not found'});
-            }
-
-            await prisma.conversation.create({
-                data: {
-                    role: 'user',
-                    content: message,
-                    projectId
-                }
-            })
-
-            await prisma.user.update({
-                where: {id: userId},
-                data: {credits: {decrement: 5}}
-            })
-
-        // Enhance User Prompt 
-                        const promptEnhanceResponse = await groq.chat.completions.create({
-                            model: 'openai/gpt-oss-20b',
-                            messages: [
-                                {
-                                    role: 'system',
-                                    content: `You are a prompt enhancement specialist for web design. Your task is to expand user requests into comprehensive, detailed specifications that will guide perfect website creation.
-
-ENHANCEMENT RULES:
-1. Add specific design details: layout structure, color palette, typography, spacing
-2. Define ALL sections/pages: header, hero, content, features, footer, etc.
-3. Specify interactive elements: buttons, forms, navigation, animations
-4. Detail user experience flows and interactions
-5. Include modern web design best practices and UX principles
-6. Specify responsive design requirements for mobile, tablet, desktop
-7. Add visual hierarchy, branding elements, and professional styling
-8. Include any missing important features or sections
-9. Be very specific about content and functionality
-
-IMPORTANT:
-- Make the enhanced prompt detailed and actionable for a web developer
-- Include specific color schemes, layouts, and component descriptions
-- Ensure EVERY detail mentioned will be implemented in the final website
-- Write 2-4 detailed paragraphs with concrete specifications
-- Return ONLY the enhanced prompt, no explanations or commentary`
-                                },
-                                {
-                                    role: 'user',
-                                    content: `User's Website Request: "${message}"\n\nPlease create a detailed, comprehensive prompt that will result in a complete, professional website with all requested features fully implemented.`
-                                }
-                            ]
-                        })
-
-                        const  enhancedPrompt = promptEnhanceResponse.choices[0].message.content;
-
-                        await prisma.conversation.create({
-                            data: {
-                                role: 'assistant',
-                                content: `I've enhanced your prompt to: "${enhancedPrompt}"`,
-                                projectId
-                            }
-                        })
-
-                        await prisma.conversation.create({
-                            data: {
-                                role: 'assistant',
-                                content: 'Now making changes to your website...',
-                                projectId: projectId
-                            }
-                        })
-
-                        // Generate Website Code
-                        const codeGenerationResponse = await groq.chat.completions.create({
-                            model: 'openai/gpt-oss-20b',
-                            messages: [
-                                {
-                                    role: 'system',
-                                    content: `You are an expert web developer specializing in applying design updates to websites.
-
-CRITICAL REQUIREMENTS:
-- Output ONLY valid, complete HTML code (the entire updated website)
-- Use Tailwind CSS for ALL styling - NO custom CSS
-- Include Tailwind script: <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
-- Use Tailwind utility classes for styling, animations, and responsiveness
-- Include all interactive JavaScript functionality in <script> tags
-- Maintain semantic HTML structure with proper heading hierarchy
-- Use responsive design with Tailwind breakpoints (sm:, md:, lg:, xl:)
-- Add animations and transitions using Tailwind classes
-- Implement EVERY change and enhancement mentioned in the request
-
-OUTPUT RULES:
-1. Return ONLY complete HTML code
-2. No explanations, comments, or markdown
-3. No code fences, triple backticks, or extra formatting
-4. Code must be ready to render immediately
-5. All changes must be visible and functional`
-                                },
-                                {
-                                    role: 'user',
-                                    content: `Update this website HTML with the following changes/enhancements:\n\n${enhancedPrompt}\n\nMake sure to implement ALL the requested changes and maintain the overall structure while improving the design and functionality as requested.`
-                                }
-                            ]
-                        })
-
-                        const code = codeGenerationResponse.choices[0].message.content || ``;
-
-                        if(!code){
-                             await prisma.conversation.create({
-                            data: {
-                                role: 'assistant',
-                                content: 'Unable to apply changes to your website. Please try again.',
-                                projectId: projectId
-                            }
-                        })
-                        await prisma.user.update({
-                            where: {id: userId},
-                            data: {credits: {increment: 5}}
-                        })
-                        return res.status(500).json({message: 'Unable to generate website changes'});
-                        }
-
-                        // Clean HTML - remove markdown, code fences, and extra formatting
-                        const cleanCode = code
-                            .replace(/^```(?:html|HTML)?\n?/gm, '')
-                            .replace(/\n?```$/gm, '')
-                            .replace(/^```(?:html|HTML)?$/gm, '')
-                            .replace(/^'''$/gm, '')
-                            .trim();
-                        
-                        if(!cleanCode){
-                             await prisma.conversation.create({
-                            data: {
-                                role: 'assistant',
-                                content: 'Unable to generate valid website code. Please try again.',
-                                projectId: projectId
-                            }
-                        })
-                        await prisma.user.update({
-                            where: {id: userId},
-                            data: {credits: {increment: 5}}
-                        })
-                        return res.status(500).json({message: 'Unable to generate valid website code'});
-                        }
-
-                        const version = await prisma.version.create({
-                            data: {
-                                code: cleanCode,
-                                description: 'changes made',
-                                projectId
-                            }
-                        })
-
-                        await prisma.conversation.create({
-                            data: {
-                                role: 'assistant',
-                                content: 'I have made the changes to your website? You can now preview it',
-                                projectId: projectId
-                            }
-                        })
-
-                        await prisma.websiteProject.update({
-                            where: {id: projectId},
-                            data: {
-                                current_code: cleanCode,
-                                current_version_index: version.id
-
-                            }
-                        })
-
-                        res.json({message: 'Changes made successfully'})
-    }
-    catch (error : any){
-         await prisma.user.update({
-                where: {id: userId},
-                data: {credits: {increment: 5}}
-            })
-        console.log(error.code || error.message);
-        res.status(500).json({ message: error.message});
-    }
-}
-
-// Controller Function to rollback to a specific version
-export const rollbackToVersion = async (req: Request, res: Response) => {
-try{
-    const userId = req.userId   
-    if(!userId){
-        return res.status(401).json({message: 'Unauthorized'});
-    }
-    const { projectId, versionId} = req.params;
-
+const ownProject = async (req: Request) => {
     const project = await prisma.websiteProject.findFirst({
-        where: {id: projectId, userId},
-        include: {versions: true}
-    })
-    if(!project){
-        return res.status(404).json({message: 'Project not found'});
-    }
+        where: { id: req.params.projectId as string, userId: req.userId! },
+    });
+    if (!project) throw new HttpError(404, 'Project not found');
+    return project;
+};
 
-    const version = project.versions.find((version)=>version.id === versionId);
+// Ask the AI to change the current page
+export const makeRevision = async (req: Request, res: Response) => {
+    const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+    const target = typeof req.body?.target === 'string' ? req.body.target.slice(0, 3000) : '';
+    if (!message) throw new HttpError(400, 'Say what you would like to change.');
+    if (message.length > 4000) throw new HttpError(400, 'Keep the request under 4000 characters.');
 
-    if(!version){
-        return res.status(404).json({message: 'Version not found'});
-    }
-    await prisma.websiteProject.update({
-        where: {id: projectId},
-        data: {
-            current_code: version.code,
-            current_version_index: version.id
-        }
-    })
+    const project = await ownProject(req);
+    if (!project.current_code) throw new HttpError(400, 'This site has not been generated yet.');
+    await assertCanStart(req.userId!);
 
-    await prisma.conversation.create({
-       data: {
-        role: 'assistant',
-        content: "I've rolled back your website to selected version. You can now preview it",
-        projectId
-       } 
-    })
+    await prisma.conversation.create({ data: { role: 'user', content: message, projectId: project.id } });
+    startRevision(project.id, req.userId!, project.current_code, message, target);
+    res.status(202).json({ message: 'Working on it' });
+};
 
-    res.json({message: 'Version rolled back'});
+// Start a first generation again after it failed or was stopped
+export const retryGeneration = async (req: Request, res: Response) => {
+    const project = await ownProject(req);
+    if (project.current_code) throw new HttpError(400, 'This site already exists.');
+    await assertCanStart(req.userId!);
+    startGeneration(project.id, req.userId!, project.initial_prompt);
+    res.status(202).json({ message: 'Trying again' });
+};
 
-}
+// Progress of the running job, plus whatever text arrived since the caller last asked
+export const getStatus = async (req: Request, res: Response) => {
+    res.json(jobStatus(
+        req.params.projectId as string, req.userId!,
+        Number(req.query.epoch) || 0, Number(req.query.from) || 0,
+    ));
+};
 
-    catch(error: any){
-        console.log(error.code || error.message );
-        res.status(500).json({ message: error.message});
+export const cancelGeneration = async (req: Request, res: Response) => {
+    if (!cancelJob(req.params.projectId as string, req.userId!)) throw new HttpError(404, 'Nothing is running for this site.');
+    res.json({ message: 'Stopped' });
+};
 
-    }
-}
+// Go back to an earlier version
+export const rollbackToVersion = async (req: Request, res: Response) => {
+    const project = await ownProject(req);
+    const version = await prisma.version.findFirst({
+        where: { id: req.params.versionId as string, projectId: project.id },
+    });
+    if (!version) throw new HttpError(404, 'Version not found');
 
-// Controller Function to Delete a Project
-export const deleteProject = async (req: Request, res: Response) =>{
-    try{
-       const userId = req.userId;
-       const { projectId} = req.params;
+    await prisma.$transaction([
+        prisma.websiteProject.update({
+            where: { id: project.id },
+            data: { current_code: version.code, current_version_index: version.id },
+        }),
+        prisma.conversation.create({
+            data: { role: 'assistant', content: `Rolled back to "${version.description || 'an earlier version'}".`, projectId: project.id },
+        }),
+    ]);
+    res.json({ message: 'Rolled back' });
+};
 
-       const project = await prisma.websiteProject.findFirst({
-         where: {id: projectId, userId}
-       })
+export const renameProject = async (req: Request, res: Response) => {
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 80) : '';
+    if (!name) throw new HttpError(400, 'Give the site a name.');
+    const project = await ownProject(req);
+    await prisma.websiteProject.update({ where: { id: project.id }, data: { name } });
+    res.json({ name });
+};
 
-       if(!project){
-         return res.status(404).json({message: 'Project not found'});
-       }
+export const deleteProject = async (req: Request, res: Response) => {
+    const project = await ownProject(req);
+    cancelJob(project.id, req.userId!);
+    await prisma.websiteProject.delete({ where: { id: project.id } });
+    res.json({ message: 'Site deleted' });
+};
 
-       await prisma.websiteProject.delete({
-        where: {id: project.id},
-       })
-
-       res.json({message: 'Project deleted successfully'});
-    }
-    catch(error: any){
-        console.log(error.code || error.message);
-        res.status(500).json({message: error.message});
-
-    }
-}
-
-// Controller for getting project code for preview 
+// Code of the user's own site, or of one of its versions
 export const getProjectPreview = async (req: Request, res: Response) => {
-    try {
-         const userId = req.userId;
-       const { projectId} = req.params;
+    const project = await ownProject(req);
+    const versionId = req.params.versionId as string | undefined;
+    if (!versionId) return res.json({ name: project.name, code: project.current_code });
 
-       if(!userId){
-        return res.status(401).json({ message: 'Unauthorized'});
-       }
+    const version = await prisma.version.findFirst({ where: { id: versionId, projectId: project.id } });
+    if (!version) throw new HttpError(404, 'Version not found');
+    res.json({ name: project.name, code: version.code });
+};
 
-       const project = await prisma.websiteProject.findFirst({
-        where: {id: projectId, userId},
-        include: {versions: true}
-       })
+// Sites shown in the community. Only public fields: never the owner's email or credits.
+export const getPublishedProjects = async (_req: Request, res: Response) => {
+    const projects = await prisma.websiteProject.findMany({
+        where: { isPublished: true, current_code: { not: null } },
+        orderBy: { updatedAt: 'desc' },
+        take: 60,
+        select: { id: true, name: true, initial_prompt: true, createdAt: true, user: { select: { name: true } } },
+    });
+    res.json({ projects });
+};
 
-       if(!project){
-        return res.status(404).json({ message: 'Project not found'});
-       }
+const publishedProject = async (projectId: string) => {
+    const project = await prisma.websiteProject.findFirst({
+        where: { id: projectId, isPublished: true, current_code: { not: null } },
+        include: { user: { select: { name: true } } },
+    });
+    if (!project) throw new HttpError(404, 'This site is not published.');
+    return project;
+};
 
-       res.json({ project });
-    }
-    catch(error: any){
-        console.log(error.code || error.message);
-        res.status(500).json({message: error.message});
-    }
-}
-
-// Get Published Projects
-export const getPublishedProjects = async (req: Request, res: Response) => {
-    try {
-        const projects = await prisma.websiteProject.findMany({
-            where: {isPublished: true},
-            include: {user: true}
-                 
-        })
-        res.json({projects})
-    } catch (error: any){
-         console.log(error.code || error.message);
-        res.status(500).json({message: error.message});
-    }
-}
-
-// Get a single project by id 
 export const getProjectById = async (req: Request, res: Response) => {
-    try {
-        const { projectId} = req.params;
-        const project = await prisma.websiteProject.findFirst({
-            where: {id: projectId},
-                 
-        })
+    const project = await publishedProject(req.params.projectId as string);
+    res.json({ code: project.current_code, name: project.name, author: project.user.name });
+};
 
-        if(!project || project.isPublished === false || !project?.current_code ){
-            return res.status(404).json({ message : 'Project not found'});
-        }
-
-
-        res.json({code: project.current_code})
-    } catch (error: any){
-         console.log(error.code || error.message);
-        res.status(500).json({message: error.message});
+// The published page itself. The sandbox gives it an origin of its own, so a page someone
+// generated can never act as the person who is visiting it.
+export const servePublishedSite = async (req: Request, res: Response) => {
+    const project = await prisma.websiteProject.findFirst({
+        where: { id: req.params.projectId as string, isPublished: true },
+        select: { current_code: true },
+    });
+    res.set('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals');
+    res.type('html');
+    if (!project?.current_code) {
+        return res.status(404).send('<!DOCTYPE html><title>Not published</title><body style="font:18px system-ui;display:grid;place-items:center;min-height:90vh"><p>This site is not published.</p>');
     }
-}
+    res.send(insertInHead(project.current_code, STORAGE_SHIM));
+};
 
-// Controller to save project code 
+// Copy a published site, or one of your own, into a new project
+export const remixProject = async (req: Request, res: Response) => {
+    const userId = req.userId!;
+    const source = await prisma.websiteProject.findFirst({
+        where: {
+            id: req.params.projectId as string,
+            current_code: { not: null },
+            OR: [{ isPublished: true }, { userId }],
+        },
+    });
+    if (!source?.current_code) throw new HttpError(404, 'This site is not available to remix.');
+    const code = source.current_code;
+
+    const project = await prisma.$transaction(async (tx) => {
+        const created = await tx.websiteProject.create({
+            data: {
+                name: `${source.name.slice(0, 70)} (remix)`,
+                initial_prompt: source.initial_prompt,
+                current_code: code,
+                userId,
+                conversation: { create: { role: 'assistant', content: `This is your own copy of "${source.name}". Change anything you like.` } },
+            },
+        });
+        const version = await tx.version.create({ data: { code, description: 'Copied', projectId: created.id } });
+        return tx.websiteProject.update({ where: { id: created.id }, data: { current_version_index: version.id } });
+    });
+    res.json({ projectId: project.id });
+};
+
+// Save edits made by hand as a new version, so they can be rolled back like any other
 export const saveProjectCode = async (req: Request, res: Response) => {
-    try {
-        const userId = req.userId
-        const { projectId} = req.params;
-        const {code} = req.body;
+    const code = req.body?.code;
+    if (typeof code !== 'string' || !code.trim()) throw new HttpError(400, 'Code is required');
+    if (code.length > MAX_CODE) throw new HttpError(413, 'That page is too large to save.');
+    const project = await ownProject(req);
+    if (jobStatus(project.id, req.userId!, 0, 0).active) throw new HttpError(409, 'Wait for the current change to finish before saving.');
 
-        if(!userId){
-            return res.status(401).json({message: 'Unauthorized'});
-        }
-
-        if(!code){
-         return res.status(400).json({message: 'Code is required'});   
-        }
-
-        const project = await prisma.websiteProject.findFirst({
-            where: {id: projectId, userId}
-        })
-
-        if(!project){
-           return res.status(404).json({ message : 'Project not found'});  
-        }
-
-        await prisma.websiteProject.update({
-            where: {id: projectId},
-            data: {current_code: code, current_version_index: ''}
-        }) 
-        res.json({message: 'Project saved successfully'})
-    } catch (error: any){
-         console.log(error.code || error.message);
-        res.status(500).json({message: error.message});
-    }
-}
+    const version = await prisma.$transaction(async (tx) => {
+        const created = await tx.version.create({ data: { code, description: 'Edited by hand', projectId: project.id } });
+        await tx.websiteProject.update({
+            where: { id: project.id },
+            data: { current_code: code, current_version_index: created.id },
+        });
+        return created;
+    });
+    res.json({
+        message: 'Saved',
+        version: { id: version.id, description: version.description, timestamp: version.timestamp },
+    });
+};
