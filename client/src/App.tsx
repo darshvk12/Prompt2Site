@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect } from 'react'
-import { Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { lazy, Suspense } from 'react'
+import { Outlet, Route, Routes } from 'react-router-dom'
 import { Toaster } from 'sonner'
 import Navbar from './components/Navbar'
 import Footer from './components/Footer'
 import Spinner from './components/Spinner'
 import Home from './pages/Home'
+import { usePageWeave, useSwing } from './lib/motion'
 
 const Pricing = lazy(() => import('./pages/Pricing'))
 const Builder = lazy(() => import('./pages/Projects'))
@@ -28,14 +29,14 @@ const Site = () => (
 )
 
 const App = () => {
-    const { pathname } = useLocation()
-    useEffect(() => { window.scrollTo(0, 0) }, [pathname])
+    const location = usePageWeave()
+    useSwing()
 
     return (
         <>
             <Toaster position="bottom-center" toastOptions={{ style: { background: '#fff4e6', color: '#2b0a1f', border: 0, fontWeight: 600, fontFamily: 'var(--font-sans)' } }} />
             <Suspense fallback={<Spinner />}>
-                <Routes>
+                <Routes location={location}>
                     <Route element={<Site />}>
                         <Route path="/" element={<Home />} />
                         <Route path="/pricing" element={<Pricing />} />
@@ -46,7 +47,7 @@ const App = () => {
                         <Route path="/loading" element={<Loading />} />
                         <Route path="*" element={<NotFound />} />
                     </Route>
-                    <Route path="/projects/:projectId" element={<Builder key={pathname} />} />
+                    <Route path="/projects/:projectId" element={<Builder key={location.pathname} />} />
                     <Route path="/preview/:projectId" element={<Preview />} />
                     <Route path="/preview/:projectId/:versionId" element={<Preview />} />
                     <Route path="/view/:projectId" element={<View />} />

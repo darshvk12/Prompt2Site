@@ -38,7 +38,7 @@ const PAGE_RULES = `TECHNICAL RULES
 - Vanilla JavaScript in one <script> before </body>. Every button, link, form, tab and menu must do something real. Nav links scroll to sections that exist. Forms validate and show a success message in the page.
 - If the client asked for several pages, build them as sections or views switched by JavaScript in this one document.
 - Never use alert(), external JS libraries, or links to files that do not exist.
-- Content must be visible without JavaScript animation having run. Respect prefers-reduced-motion.
+- Content must be visible if no animation or script runs: hide something for an entrance only from a script or inside @supports. Put all motion inside @media (prefers-reduced-motion: no-preference). A pinned section must still fit and read well on a phone.
 - Semantic HTML, one <h1>, labels on inputs, visible focus states, text contrast of at least 4.5:1.`;
 
 export const GENERATE_PROMPT = `You are a senior designer-developer. Build the website in the brief so it looks made for this one client.
@@ -48,7 +48,11 @@ DESIGN
 - Follow the composition you are given for the big moves: what fills the screen, what overlaps, how sections differ. Adapt it to this content; skip a part that has no content.
 - Never fall back on the stock look: purple gradients, a centered hero with two buttons, a row of three identical cards, a pill label above every heading, everything rounded and shadowed, emoji as icons.
 - Set type with intent: display sizes with clamp(), tight leading on large type, 45-75 characters per line for reading text.
-- Use color in large areas, not only as accents. Hover, focus and scroll details that suit the subject.
+- Use color in large areas, not only as accents.
+- Give the page motion that belongs to this subject:
+  - One memorable scroll moment, such as a pinned section whose picture changes as its text passes, a sideways gallery moved by scrolling, a layered hero that separates as it leaves, or a drawing that traces itself. Not the same fade-up on every section.
+  - Quieter touches elsewhere: a picture revealed by clip-path, a line drawn under a heading, prices or steps arriving in turn. Hover states and opening panels ease over 200-500ms.
+  - Drive scroll effects with CSS animation-timeline: view() or scroll() inside @supports, or one requestAnimationFrame scroll listener. Animate only transform, opacity and clip-path.
 - Write real, specific copy from the client's facts. Use their names, items and prices exactly. No lorem ipsum, no invented awards, customer quotes, statistics, phone numbers or addresses; leave out what you were not told.
 
 ${PAGE_RULES}

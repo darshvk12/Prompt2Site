@@ -4,6 +4,7 @@ import Loom from '@/loom/Loom'
 import type { Loom as Engine, LoomLayout } from '@/loom/engine'
 import PromptBox from '@/components/PromptBox'
 import Tapestry from '@/components/Tapestry'
+import WeaveStory from '@/components/WeaveStory'
 import Spinner from '@/components/Spinner'
 import api from '@/configs/axios'
 import type { ProjectSummary } from '@/types'
@@ -73,16 +74,16 @@ const Home = () => {
 
     return (
         <main>
-            <section className="relative overflow-hidden bg-saffron text-dye">
+            <section className="hero relative overflow-hidden bg-saffron text-dye">
                 <div className="absolute inset-0 bg-[radial-gradient(90%_80%_at_75%_35%,#ffd35e,transparent_70%)]" aria-hidden />
-                <Loom layout={isWide ? wide : tall} fallback={cloths[0]} className="absolute inset-0 size-full"
+                <Loom layout={isWide ? wide : tall} fallback={cloths[0]} className="hero-cloth absolute inset-0 size-full"
                     onReady={(loom) => {
                         engine.current = loom
                         const stop = cycle(loom)
                         return () => { stop(); engine.current = null }
                     }} />
                 <div className={`pointer-events-none relative mx-auto flex min-h-[max(100svh,46rem)] max-w-[1500px] flex-col justify-end px-5 pb-8 ${answering ? 'pt-24' : 'pt-[96vw] sm:pt-[70vw]'} md:px-10 lg:justify-center lg:pb-10 lg:pt-24`}>
-                    <div className="pointer-events-auto lg:w-[min(41rem,48%)]">
+                    <div className="hero-words pointer-events-auto lg:w-[min(41rem,48%)]">
                         <h1 className={answering ? 'sr-only' : 'display text-[clamp(2.7rem,5.6vw,5.6rem)]'}>Your words, woven into a website</h1>
                         <p hidden={answering} className="mb-7 mt-5 max-w-lg text-lg font-medium">Describe what you need. Watch it get built, click anything to change it, then publish it with a link.</p>
                         <PromptBox onType={() => engine.current?.pulse()} onAnswering={setAnswering} />
@@ -90,9 +91,11 @@ const Home = () => {
                 </div>
             </section>
 
+            <WeaveStory />
+
             <section className="bg-pink text-dye" aria-labelledby="try">
                 <div className="mx-auto max-w-[1500px] px-5 py-20 md:px-10 md:py-28">
-                    <h2 id="try" className="display text-[clamp(2.2rem,5vw,4.5rem)]">Go on, pull a thread</h2>
+                    <h2 id="try" className="pulled display text-[clamp(2.2rem,5vw,4.5rem)]">Go on, pull a thread</h2>
                     <p className="mb-9 mt-4 max-w-xl text-lg font-medium">This is the real editor on a sample page. Click the headline, a button or the background and change it.</p>
                     <Suspense fallback={<Spinner />}><TryEditor /></Suspense>
                 </div>
@@ -119,7 +122,7 @@ const Home = () => {
                     <h2 id="faq" className="display text-[clamp(2.2rem,5vw,4.5rem)]">Good to know</h2>
                     <div>
                         {questions.map(([question, answer]) => (
-                            <details key={question} className="group border-t border-silk/35 py-5 last:border-b">
+                            <details key={question} className="faq group relative border-t border-silk/35 py-5 last:border-b">
                                 <summary className="flex cursor-pointer list-none items-center justify-between gap-5 text-xl font-bold">
                                     {question}
                                     <span className="text-3xl font-normal leading-none transition-transform group-open:rotate-45" aria-hidden>+</span>

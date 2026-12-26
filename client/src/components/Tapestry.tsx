@@ -14,7 +14,9 @@ interface TapestryProps {
 const PAGE_WIDTH = 1280
 
 const Tapestry = ({ to, title, source, children }: TapestryProps) => {
+    const card = useRef<HTMLElement>(null)
     const cloth = useRef<HTMLDivElement>(null)
+    const [lowered, setLowered] = useState(false)
     const [html, setHtml] = useState('')
     const [scale, setScale] = useState(0.3)
 
@@ -29,16 +31,27 @@ const Tapestry = ({ to, title, source, children }: TapestryProps) => {
             seen.disconnect()
             api.get(source).then(({ data }) => setHtml(viewable(data.code || ''))).catch(() => { /* the title still shows */ })
         }, { rootMargin: '200px' })
-        seen.observe(element)
+        const lower = new IntersectionObserver(([entry]) => {
+            if (!entry.isIntersecting) return
+            lower.disconnect()
+            setLowered(true)
+        }, { threshold: 0.15 })
+        // Watch the card, not the cloth: the cloth starts out rolled up above its rod
+        if (card.current) {
+            seen.observe(card.current)
+            lower.observe(card.current)
+        }
         return () => {
+            lower.disconnect()
             resize.disconnect()
             seen.disconnect()
         }
     }, [source])
 
     return (
-        <article className="tapestry">
+        <article ref={card} className="tapestry">
             <div className="tapestry-rod" />
+            <div className={`tapestry-drop ${lowered ? '' : 'is-rolled'}`}>
             <div className="tapestry-hang">
                 <div ref={cloth} className="tapestry-cloth aspect-[4/3]">
                     {html ? (
@@ -51,6 +64,7 @@ const Tapestry = ({ to, title, source, children }: TapestryProps) => {
                     <Link to={to} aria-label={`Open ${title}`} className="absolute inset-0 z-10" />
                 </div>
                 <div className="tapestry-fringe" />
+            </div>
             </div>
             <div className="mt-2">
                 <h2 className="truncate text-lg font-bold">{title}</h2>

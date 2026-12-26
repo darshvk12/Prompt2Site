@@ -41,8 +41,9 @@ const Pricing = () => {
             {/* Three bolts of cloth: the more credits, the longer it hangs */}
             <div className="tapestry-rod" />
             <div className="grid items-start gap-6 px-3 lg:grid-cols-3 lg:gap-8">
-                {plans.map((plan) => (
-                    <section key={plan.id}>
+                {plans.map((plan, index) => (
+                    <section key={plan.id} className="overflow-hidden">
+                        <div className="bolt" style={{ animationDelay: `${120 + index * 130}ms` }}>
                         <div className={`tapestry-cloth px-7 pt-9 pb-9 ${plan.bolt} ${plan.length}`}>
                             <div className="relative z-10">
                                 <h2 className="text-xl font-bold">{plan.name}</h2>
@@ -55,6 +56,7 @@ const Pricing = () => {
                             </div>
                         </div>
                         <div className="tapestry-fringe" />
+                        </div>
                     </section>
                 ))}
             </div>

@@ -121,7 +121,8 @@
   .field::placeholder { color: var(--color-haze); }
 
   /* A site hung up like a finished cloth: rod on top, warp ends left as fringe */
-  .tapestry { position: relative; transform-origin: top center; transition: transform .7s cubic-bezier(.2,.8,.2,1); perspective: 900px; }
+  .tapestry { position: relative; transform-origin: top center; }
+  .tapestry-drop { perspective: 900px; clip-path: inset(0 -3rem -4rem); }
   .tapestry-rod { height: .7rem; border-radius: 1rem; margin: 0 -.6rem; position: relative; z-index: 2;
     background: linear-gradient(#ffd873, #ffb300 40%, #a96300); }
   .tapestry-cloth { position: relative; overflow: hidden; background: var(--color-vat-2); transform-origin: top center;
@@ -143,8 +144,66 @@
   50% { transform: rotateX(8deg) rotateZ(-.5deg); }
   76% { transform: rotateX(-4deg) rotateZ(.2deg); }
 }
-.tapestry-hang { transform-origin: top center; }
+.tapestry-hang { transform-origin: top center; transform: rotateX(var(--swing, 0deg)); }
+
+.story-step { color: var(--color-haze); padding-left: 1.25rem; position: relative; transition: color .35s; }
+.story-step::before { content: ''; position: absolute; left: 0; top: .2rem; bottom: .2rem; width: 4px; border-radius: 4px; background: var(--color-saffron); transform: scaleY(0); transform-origin: top; transition: transform .5s cubic-bezier(.2,.8,.2,1); }
+.story-step.is-on { color: var(--color-silk); }
+.story-step.is-on::before { transform: none; }
+/* Short screens: only the current step is spelled out, and a phone on its side gets two columns */
+@media (max-height: 660px) and (max-width: 1023px) {
+  .story canvas { height: 28svh; }
+  .story-step:not(.is-on) p { display: none; }
+}
+@media (max-height: 500px) and (max-width: 1023px) {
+  .story { flex-direction: row; align-items: center; }
+  .story canvas { order: 2; flex: 1; height: 80svh; }
+  .story > div { flex: 1; }
+}
+
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+@property --thread { syntax: '<length>'; inherits: false; initial-value: 0px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Cloths are let down from their rod the first time they come into view */
+  .tapestry-hang { transition: translate 1.1s cubic-bezier(.16,1,.3,1); }
+  .is-rolled .tapestry-hang { translate: 0 -104%; }
+  article:nth-child(3n+2) .tapestry-hang { transition-delay: .1s; }
+  article:nth-child(3n) .tapestry-hang { transition-delay: .2s; }
+  .bolt { animation: let-down 1.1s cubic-bezier(.16,1,.3,1) both; }
+
+  /* Answers slide open instead of snapping */
+  .faq { interpolate-size: allow-keywords; }
+  .faq::details-content { height: 0; overflow: clip; transition: height .4s cubic-bezier(.2,.8,.2,1), content-visibility .4s allow-discrete; }
+  .faq[open]::details-content { height: auto; }
+
+  /* Page changes: the new page is woven over the old one, thread by thread */
+  ::view-transition-old(root) { animation: none; }
+  ::view-transition-new(root) {
+    animation: weave-in .6s cubic-bezier(.5,0,.2,1) both; mix-blend-mode: normal;
+    mask-image: repeating-linear-gradient(90deg, #000 0 var(--thread), transparent var(--thread) 24px);
+  }
+
+  /* Tied to the scroll position. Browsers without this simply show the finished state. */
+  @supports (animation-timeline: view()) {
+    .hero { view-timeline: --hero block; }
+    .hero-cloth { animation: drift-cloth linear both; animation-timeline: --hero; animation-range: exit; }
+    .hero-words { animation: drift-words linear both; animation-timeline: --hero; animation-range: exit; }
+    .faq::before { content: ''; position: absolute; left: 0; top: -2px; height: 3px; width: 100%; background: var(--color-saffron); transform-origin: left;
+      animation: pull-thread linear both; animation-timeline: view(); animation-range: entry 0% cover 40%; }
+    @media (min-width: 1024px) {
+      .pulled { white-space: nowrap; animation: pull-type linear both; animation-timeline: view(); animation-range: entry 0% cover 45%; }
+    }
+  }
+}
+
+@keyframes let-down { from { transform: translateY(-101%); } }
+@keyframes weave-in { from { --thread: 0px; } to { --thread: 24px; } }
+@keyframes drift-cloth { to { transform: translateY(32%); } }
+@keyframes drift-words { to { transform: translateY(14%); } }
+@keyframes pull-thread { from { transform: scaleX(0); } }
+@keyframes pull-type { from { font-stretch: 50%; } to { font-stretch: 135%; } }
