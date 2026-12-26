@@ -72,6 +72,13 @@ export const parseEdits = (text: string): Edit[] => {
     return edits;
 };
 
+// Applies whichever edits fit, for changes that are welcome but not required.
+export const applyWhatFits = (html: string, edits: Edit[]) => {
+    let result = html;
+    for (const edit of edits) result = applyEdits(result, [edit]) ?? result;
+    return result;
+};
+
 // Applies every edit or none. Indentation differences are tolerated, ambiguity is not.
 export const applyEdits = (html: string, edits: Edit[]): string | null => {
     let result = html.replace(/\r\n/g, '\n');

@@ -62,6 +62,7 @@ const questions = [
 const Home = () => {
     const engine = useRef<Engine | null>(null)
     const isWide = useWide()
+    const [answering, setAnswering] = useState(false)
     const [published, setPublished] = useState<ProjectSummary[]>([])
 
     useEffect(() => {
@@ -80,11 +81,11 @@ const Home = () => {
                         const stop = cycle(loom)
                         return () => { stop(); engine.current = null }
                     }} />
-                <div className="pointer-events-none relative mx-auto flex min-h-[max(100svh,46rem)] max-w-[1500px] flex-col justify-end px-5 pb-8 pt-[96vw] sm:pt-[70vw] md:px-10 lg:justify-center lg:pb-10 lg:pt-24">
+                <div className={`pointer-events-none relative mx-auto flex min-h-[max(100svh,46rem)] max-w-[1500px] flex-col justify-end px-5 pb-8 ${answering ? 'pt-24' : 'pt-[96vw] sm:pt-[70vw]'} md:px-10 lg:justify-center lg:pb-10 lg:pt-24`}>
                     <div className="pointer-events-auto lg:w-[min(41rem,48%)]">
-                        <h1 className="display text-[clamp(2.7rem,5.6vw,5.6rem)]">Your words, woven into a website</h1>
-                        <p className="mb-7 mt-5 max-w-lg text-lg font-medium">Describe what you need. Watch it get built, click anything to change it, then publish it with a link.</p>
-                        <PromptBox onType={() => engine.current?.pulse()} />
+                        <h1 className={answering ? 'sr-only' : 'display text-[clamp(2.7rem,5.6vw,5.6rem)]'}>Your words, woven into a website</h1>
+                        <p hidden={answering} className="mb-7 mt-5 max-w-lg text-lg font-medium">Describe what you need. Watch it get built, click anything to change it, then publish it with a link.</p>
+                        <PromptBox onType={() => engine.current?.pulse()} onAnswering={setAnswering} />
                     </div>
                 </div>
             </section>

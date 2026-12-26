@@ -1,5 +1,8 @@
 import { useState, type ReactNode } from 'react'
-import { CornerLeftUpIcon, SparklesIcon, Trash2Icon, XIcon } from 'lucide-react'
+import { toast } from 'sonner'
+import { errorMessage } from '@/configs/axios'
+import { uploadPhoto } from '@/lib/photo'
+import { CornerLeftUpIcon, ImageUpIcon, SparklesIcon, Trash2Icon, XIcon } from 'lucide-react'
 import type { ElementUpdate, SelectedElement } from '@/types'
 
 interface EditorPanelProps {
@@ -35,9 +38,22 @@ const EditorPanel = ({ element, onUpdate, onParent, onClose, onAsk }: EditorPane
         setValues(element)
     }
 
+    const [uploading, setUploading] = useState(false)
+
     const change = (update: ElementUpdate) => {
-        setValues((old) => ({ ...old, ...update, styles: { ...old.styles, ...update.styles } }) as SelectedElement)
+        // An upload can finish after something else was selected
+        setValues((old) => (old.id === element.id ? { ...old, ...update, styles: { ...old.styles, ...update.styles } } as SelectedElement : old))
         onUpdate(update)
+    }
+    const replacePicture = async (file?: File) => {
+        if (!file) return
+        setUploading(true)
+        try {
+            change({ src: (await uploadPhoto(file)).url })
+        } catch (error) {
+            toast.error(errorMessage(error))
+        }
+        setUploading(false)
     }
     const style = (name: string, value: string) => change({ styles: { [name]: value } })
 
@@ -68,6 +84,12 @@ const EditorPanel = ({ element, onUpdate, onParent, onClose, onAsk }: EditorPane
             )}
             {values.src !== null && (
                 <Row label="Picture address"><input className="field" value={values.src} onChange={(event) => change({ src: event.target.value })} /></Row>
+            )}
+            {values.src !== null && onAsk && (
+                <label className={`btn btn-sm btn-line cursor-pointer has-focus-visible:outline-3 has-focus-visible:outline-pink ${uploading ? 'pointer-events-none opacity-50' : ''}`}>
+                    <ImageUpIcon className="size-4" />{uploading ? 'Uploading' : 'Use your own photo'}
+                    <input type="file" accept="image/*" className="sr-only" onChange={(event) => { replacePicture(event.target.files?.[0]); event.target.value = '' }} />
+                </label>
             )}
             {values.href !== null && (
                 <Row label="Goes to"><input className="field" value={values.href} onChange={(event) => change({ href: event.target.value })} /></Row>

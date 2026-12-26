@@ -7,14 +7,18 @@ import { useSession } from '@/lib/auth-client'
 import { clearDraft, readDraft, saveDraft } from '@/lib/draft'
 import { looks, starters, withLook } from '@/lib/looks'
 import { COST } from '@/lib/credits'
+import Details, { type Answers, type Question } from './Details'
 
-const PromptBox = ({ onType }: { onType?: () => void }) => {
+const PromptBox = ({ onType, onAnswering }: { onType?: () => void; onAnswering?: (open: boolean) => void }) => {
     const { data: session, isPending } = useSession()
     const navigate = useNavigate()
     const [draft] = useState(readDraft)
     const [prompt, setPrompt] = useState(draft?.prompt ?? '')
     const [look, setLook] = useState(draft?.look ?? '')
     const [sending, setSending] = useState(false)
+    const [step, setStep] = useState<{ about: string; questions: Question[]; bestCost: number | null } | null>(null)
+    const [answering, show] = useState(false)
+    const setAnswering = (open: boolean) => { show(open); onAnswering?.(open); window.scrollTo({ top: 0 }) }
 
     const submit = async (event?: FormEvent) => {
         event?.preventDefault()
@@ -26,9 +30,23 @@ const PromptBox = ({ onType }: { onType?: () => void }) => {
             toast('Sign in to start. Your description is saved.')
             return navigate('/auth/sign-up')
         }
+        // Same description as before: the answers given so far are still there
+        if (step?.about === text) return setAnswering(true)
         setSending(true)
         try {
-            const { data } = await api.post('/api/user/project', { initial_prompt: withLook(text, look) })
+            const { data } = await api.post('/api/user/questions', { prompt: text })
+            setStep({ ...data, about: text })
+            setAnswering(true)
+        } catch (error) {
+            toast.error(errorMessage(error))
+        }
+        setSending(false)
+    }
+
+    const build = async (answers: Answers) => {
+        setSending(true)
+        try {
+            const { data } = await api.post('/api/user/project', { initial_prompt: withLook(prompt.trim(), look), ...answers })
             clearDraft()
             navigate(`/projects/${data.projectId}`)
         } catch (error) {
@@ -44,8 +62,16 @@ const PromptBox = ({ onType }: { onType?: () => void }) => {
         }
     }
 
+    const details = step && (
+        <div key={step.about} hidden={!answering}>
+            <Details questions={step.questions} bestCost={step.bestCost} open={answering} sending={sending} onBack={() => setAnswering(false)} onBuild={build} />
+        </div>
+    )
+
     return (
-        <div>
+        <>
+        {details}
+        <div hidden={answering}>
             <form onSubmit={submit} className="rounded-2xl bg-dye p-2 text-silk shadow-[0_24px_50px_-20px_rgb(43_10_31/.65)]">
                 <label htmlFor="prompt" className="sr-only">Describe your website</label>
                 <textarea id="prompt" value={prompt} onKeyDown={onKeyDown} maxLength={3500} rows={3}
@@ -69,7 +95,7 @@ const PromptBox = ({ onType }: { onType?: () => void }) => {
                     </fieldset>
                     <button className="btn btn-saffron shrink-0" disabled={sending}>
                         {sending ? <Loader2Icon className="size-5 animate-spin" /> : <ArrowUpIcon className="size-5" />}
-                        Build it
+                        {sending ? 'One moment' : 'Build it'}
                     </button>
                 </div>
             </form>
@@ -82,6 +108,7 @@ const PromptBox = ({ onType }: { onType?: () => void }) => {
             </div>
             <p className="mt-2 max-w-72 text-sm lg:max-w-80">New accounts get 20 credits. A site or a change costs {COST}, and only when it works.</p>
         </div>
+        </>
     )
 }
 

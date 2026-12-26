@@ -8,6 +8,7 @@ import { errorHandler } from './lib/http';
 import userRouter from './routes/UserRoutes';
 import projectRouter from './routes/projectRoutes';
 import { stripeWebhook } from './controllers/stripeWebhook';
+import { preparePhotoTable, servePhoto } from './services/photos';
 import { servePublishedSite } from './controllers/projectController';
 
 const app = express();
@@ -23,11 +24,14 @@ app.use('/api/auth', toNodeHandler(auth));
 app.use(express.json({ limit: '3mb' }));
 
 app.get('/', (_req: Request, res: Response) => { res.send('Server is Live!'); });
+app.get('/photo/:photoId', servePhoto);
 app.get('/site/:projectId', servePublishedSite);
 app.use('/api/user', userRouter);
 app.use('/api/project', projectRouter);
 app.use('/api', (_req: Request, res: Response) => { res.status(404).json({ message: 'Not found' }); });
 app.use(errorHandler);
+
+preparePhotoTable().catch((error) => console.error('Photo uploads are off, the table could not be created:', error.message));
 
 app.listen(PORT, () => {
     console.log(`Server is running at http://localhost:${PORT}`);

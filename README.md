@@ -45,8 +45,16 @@ Deploy the client and the server together: they share routes that changed at the
 
 ### If sign-in does not stick in Safari or Brave
 
-Those browsers block cookies between two different `onrender.com` sites. Either put both on subdomains of one domain you own, or leave `VITE_BASEURL` empty and add rewrites from `/api/*` and `/site/*` to the server above the `/*` rule. In the second case set `BETTER_AUTH_URL` to the client's address.
+Those browsers block cookies between two different `onrender.com` sites. Either put both on subdomains of one domain you own, or leave `VITE_BASEURL` empty and add rewrites from `/api/*`, `/site/*` and `/photo/*` to the server above the `/*` rule. In the second case set `BETTER_AUTH_URL` to the client's address.
 
 ## Choosing the AI model
 
 `AI_MODELS` is a comma-separated list tried in order, so a retired or overloaded model does not stop builds. `AI_MAX_TOKENS` caps the length of one reply; longer pages are continued automatically.
+
+To offer a stronger model as "Best" quality, set `AI_BEST_API_KEY`, `AI_BEST_API_URL` and `AI_BEST_MODELS`. It costs `AI_BEST_COST` credits a build (15 unless set). Without them, only the standard quality is shown.
+
+Each new site is planned, written, then reviewed once by the AI. If the review fails or makes the page worse, the first version is kept.
+
+## Photos
+
+Client photos are stored in Postgres in the `Photo` table, which the server creates when it starts if it is missing. Anyone with a photo's address can open it, because published sites show it.

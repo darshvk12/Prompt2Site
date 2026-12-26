@@ -1,8 +1,10 @@
 import type OpenAI from 'openai';
-import openai, { aiConfigured, models } from '../configs/openai';
-import { HttpError } from '../lib/http';
-import { applyEdits, extractHtml, finalizeHtml, isCompleteHtml, parseEdits } from '../lib/html';
-import { BRIEF_PROMPT, EDIT_PROMPT, GENERATE_PROMPT, REWRITE_PROMPT } from './prompts';
+import { aiConfigured, tiers, type Tier } from '../configs/openai';
+import { HttpError, TooLargeError } from '../lib/http';
+import { applyEdits, applyWhatFits, extractHtml, finalizeHtml, isCompleteHtml, parseEdits } from '../lib/html';
+import { findDesign, offerDesigns, type Design } from './designs';
+import { inspect } from './inspect';
+import { briefPrompt, EDIT_PROMPT, GENERATE_PROMPT, POLISH_PROMPT, QUESTIONS_PROMPT, REWRITE_PROMPT } from './prompts';
 
 type Message = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 
@@ -13,9 +15,12 @@ interface StreamOptions {
     // Called when an attempt died part way and its text must be thrown away.
     onRestart?: () => void;
     json?: boolean;
+    tier?: Tier;
+    models?: string[];
+    // Let the model think before writing, when there is room for it.
+    think?: boolean;
 }
 
-const MAX_TOKENS = Number(process.env.AI_MAX_TOKENS) || 16000;
 const MIN_TOKENS = 3000;
 const MAX_WAIT_SECONDS = 65;
 const MAX_CONTINUATIONS = 4;
@@ -41,23 +46,25 @@ const retryAfter = (error: any) => {
 
 // One model reply, surviving rate limits, oversized requests, dropped connections and retired models.
 const complete = async (messages: Message[], options: StreamOptions) => {
-    if (!aiConfigured) throw new HttpError(503, 'The AI service is not configured on the server.');
+    const tier = options.tier || tiers.standard;
+    if (tier === tiers.standard && !aiConfigured) throw new HttpError(503, 'The AI service is not configured on the server.');
     let lastError: any;
 
-    for (const model of models) {
+    for (const model of options.models || tier.models) {
         let maxTokens = options.maxTokens;
+        let think = Boolean(options.think);
         for (let attempt = 0; attempt < 4; attempt++) {
             let text = '';
             try {
-                const stream = await openai.chat.completions.create({
+                const stream = await tier.client.chat.completions.create({
                     model,
                     messages,
                     stream: true,
                     max_completion_tokens: maxTokens,
                     ...(options.json ? { response_format: { type: 'json_object' as const } } : {}),
-                    // Reasoning is billed against the reply's budget. Left at the default it used
-                    // most of it up, which is why pages came back cut in half.
-                    ...(model.includes('gpt-oss') ? { reasoning_effort: 'low' as const, include_reasoning: false } : {}),
+                    // Reasoning is billed against the reply's budget. With a small budget it uses
+                    // most of it up and the page comes back cut in half.
+                    ...(model.includes('gpt-oss') ? { reasoning_effort: think && maxTokens >= 12000 ? 'medium' as const : 'low' as const, include_reasoning: false } : {}),
                 }, { signal: options.signal });
 
                 let finish: string | null = null;
@@ -70,7 +77,10 @@ const complete = async (messages: Message[], options: StreamOptions) => {
                     finish = chunk.choices[0]?.finish_reason || finish;
                 }
                 if (!finish) throw new Error('The connection to the model closed early');
-                if (!text.trim() && finish !== 'length') throw new Error('The model sent an empty reply');
+                if (!text.trim()) {
+                    think = false;
+                    throw new Error('The model sent an empty reply');
+                }
                 return { text, truncated: finish === 'length' };
             } catch (error: any) {
                 if (options.signal.aborted) throw new HttpError(499, 'Generation stopped.');
@@ -102,33 +112,57 @@ const complete = async (messages: Message[], options: StreamOptions) => {
 
     console.error('[ai] every model failed:', lastError?.message);
     if (lastError?.status === 429) throw new HttpError(503, 'The AI service is at its limit right now. Try again in a few minutes.');
-    if (lastError?.status === 413) throw new HttpError(503, 'This page is too large for the current AI plan. Try a smaller change.');
+    if (lastError?.status === 413) throw new TooLargeError(503, 'This page is too large for the current AI plan. Try a smaller change.');
     throw new HttpError(503, 'The AI service did not respond. Please try again.');
 };
 
 export interface Progress {
     signal: AbortSignal;
-    onPhase: (phase: 'planning' | 'writing' | 'editing' | 'finishing') => void;
+    onPhase: (phase: 'planning' | 'writing' | 'editing' | 'polishing' | 'finishing') => void;
     onText: (delta: string) => void;
     onReset: (text: string) => void;
 }
 
+const excerpt = (html: string) => {
+    const ids = [...html.matchAll(/<(?:section|main|footer|header)\b[^>]*\sid="([^"]+)"/g)].map((match) => match[1]);
+    return `You already wrote most of the page and were cut off. It starts like this:
+${html.slice(0, 2200)}
+[...]
+Sections already written: ${ids.join(', ') || 'the opening ones'}. It ends like this:
+${html.slice(-2600)}
+`;
+};
+
 // Streams a full page, asking the model to carry on whenever it runs out of room.
-const writePage = async (messages: Message[], progress: Progress) => {
+const writePage = async (messages: Message[], progress: Progress, tier: Tier = tiers.standard) => {
     let html = '';
+    let brief = false;
     for (let round = 0; round <= MAX_CONTINUATIONS; round++) {
         const kept = html;
         const request: Message[] = round === 0 ? messages : [
             ...messages,
-            { role: 'assistant', content: html },
-            { role: 'user', content: 'You were cut off. Continue from the exact character where you stopped. Do not repeat anything, do not restart, no commentary. End with </html>.' },
+            ...(brief ? [] : [{ role: 'assistant' as const, content: html }]),
+            { role: 'user', content: `${brief ? excerpt(html) : 'You were cut off.'} Continue from the exact character where you stopped. Do not repeat anything, do not restart, no commentary. End with </html>.` },
         ];
-        const { text, truncated } = await complete(request, {
-            signal: progress.signal,
-            maxTokens: MAX_TOKENS,
-            onText: progress.onText,
-            onRestart: () => progress.onReset(kept),
-        });
+        let reply: { text: string; truncated: boolean };
+        try {
+            reply = await complete(request, {
+                signal: progress.signal,
+                maxTokens: tier.maxTokens,
+                tier,
+                think: round === 0,
+                onText: progress.onText,
+                onRestart: () => progress.onReset(kept),
+            });
+        } catch (error) {
+            // Small plans cannot take the whole page back in. Its head and its last lines are
+            // enough to carry on in the same style.
+            if (!(error instanceof TooLargeError) || round === 0 || brief || html.length < 6000) throw error;
+            brief = true;
+            round--;
+            continue;
+        }
+        const { text, truncated } = reply;
         const piece = round === 0 ? text : text.replace(/^\s*```(?:html)?\n/i, '');
         // Some models start over instead of continuing.
         html = round > 0 && /^\s*<!doctype html/i.test(piece) ? piece : kept + piece;
@@ -138,33 +172,101 @@ const writePage = async (messages: Message[], progress: Progress) => {
     return finalizeHtml(html);
 };
 
-export const writeBrief = async (prompt: string, signal: AbortSignal) => {
+const readJson = (text: string) => JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
+
+const line = (value: unknown, length: number) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, length) : '');
+
+export interface Question {
+    label: string;
+    hint: string;
+}
+
+const usualQuestions: Question[] = [
+    { label: 'What is it called?', hint: 'The name to show at the top of the site' },
+    { label: 'What do you offer, and for how much?', hint: 'A few items or services with their prices' },
+    { label: 'Where are you, and when are you open?', hint: 'City or address, and your hours' },
+    { label: 'How should people reach you?', hint: 'Phone, WhatsApp, email or Instagram' },
+];
+
+// Someone is waiting on this one, so it uses the quickest model and gives up early.
+export const askQuestions = async (prompt: string): Promise<Question[]> => {
     try {
         const { text } = await complete([
-            { role: 'system', content: BRIEF_PROMPT },
+            { role: 'system', content: QUESTIONS_PROMPT },
             { role: 'user', content: prompt },
-        ], { signal, maxTokens: 1500, json: true });
-        const parsed = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
+        ], { signal: AbortSignal.timeout(9000), maxTokens: 1200, json: true, models: [...tiers.standard.models].reverse() });
+        const { questions } = readJson(text);
+        const usable = (Array.isArray(questions) ? questions : [])
+            .map((question: any) => ({ label: line(question?.label, 90), hint: line(question?.hint, 140) }))
+            .filter((question) => question.label)
+            .slice(0, 4);
+        return usable.length ? usable : usualQuestions;
+    } catch {
+        return usualQuestions;
+    }
+};
+
+export const writeBrief = async (prompt: string, signal: AbortSignal, tier: Tier = tiers.standard) => {
+    const offered = offerDesigns();
+    try {
+        const { text } = await complete([
+            { role: 'system', content: briefPrompt(offered) },
+            { role: 'user', content: prompt },
+        ], { signal, maxTokens: 2000, json: true, tier });
+        const parsed = readJson(text);
         return {
             name: typeof parsed.name === 'string' ? parsed.name.trim().slice(0, 60) : '',
             brief: typeof parsed.brief === 'string' ? parsed.brief.trim() : '',
+            design: findDesign(parsed.design) || offered[0],
         };
     } catch (error) {
         // The brief only improves the result, so carry on with the request as written.
         if (signal.aborted || (error instanceof HttpError && /API key|configured/.test(error.message))) throw error;
-        return { name: '', brief: '' };
+        return { name: '', brief: '', design: offered[0] };
     }
 };
 
-export const generateSite = async (prompt: string, brief: string, progress: Progress) => {
+// A second look at the finished page. It can only make things better: whatever goes wrong here,
+// the page that was already written is kept.
+const polish = async (html: string, brief: string, photos: string[], progress: Progress, tier: Tier) => {
+    progress.onPhase('polishing');
+    const before = inspect(html, photos);
+    try {
+        const { text } = await complete([
+            { role: 'system', content: POLISH_PROMPT },
+            { role: 'user', content: `Design brief:\n${brief || 'None'}\n\nProblems found:\n${before.map((problem) => `- ${problem}`).join('\n') || '- None found automatically'}\n\nCurrent HTML:\n${html}` },
+        ], {
+            signal: AbortSignal.any([progress.signal, AbortSignal.timeout(100_000)]),
+            maxTokens: Math.min(tier.maxTokens, 10000),
+            tier,
+        });
+        const page = finalizeHtml(applyWhatFits(html, parseEdits(text)));
+        if (!page || page.length < html.length * 0.75) return html;
+        return inspect(page, photos).length <= before.length ? page : html;
+    } catch (error: any) {
+        if (progress.signal.aborted) throw error;
+        console.warn('[ai] review skipped:', error?.message);
+        return html;
+    }
+};
+
+export interface SitePlan {
+    prompt: string;
+    brief: string;
+    design: Design;
+    photos: string[];
+    tier: Tier;
+}
+
+export const generateSite = async ({ prompt, brief, design, photos, tier }: SitePlan, progress: Progress) => {
     progress.onPhase('writing');
     const messages: Message[] = [
         { role: 'system', content: GENERATE_PROMPT },
-        { role: 'user', content: `Client request:\n${prompt}${brief ? `\n\nDesign brief:\n${brief}` : ''}` },
+        { role: 'user', content: `Client request:\n${prompt}${brief ? `\n\nDesign brief:\n${brief}` : ''}\n\nComposition:\n${design.recipe}` },
     ];
     for (let attempt = 0; attempt < 2; attempt++) {
-        const html = await writePage(messages, progress);
-        if (html) return html;
+        const html = await writePage(messages, progress, tier);
+        if (html) return polish(html, brief, photos, progress, tier);
         progress.onReset('');
         progress.onPhase('writing');
     }
@@ -184,7 +286,7 @@ export const reviseSite = async (html: string, request: string, target: string, 
     progress.onPhase('editing');
     const { text } = await complete(messages(EDIT_PROMPT), {
         signal: progress.signal,
-        maxTokens: Math.min(MAX_TOKENS, 8000),
+        maxTokens: Math.min(tiers.standard.maxTokens, 8000),
         onText: progress.onText,
         onRestart: () => progress.onReset(''),
     });

@@ -3,6 +3,10 @@ import Stripe from 'stripe';
 import prisma from '../lib/prisma';
 import { trustedOrigins } from '../lib/env';
 import { HttpError } from '../lib/http';
+import { tiers, type Quality } from '../configs/openai';
+import { askQuestions } from '../services/ai';
+import { pickPhotos } from '../services/photos';
+import { describe, readDetails } from '../services/request';
 import { assertCanStart, startGeneration } from '../services/jobs';
 
 const MAX_PROMPT = 4000;
@@ -13,23 +17,39 @@ export const getUserCredits = async (req: Request, res: Response) => {
     res.json({ credits: user?.credits ?? 0 });
 };
 
+// Questions cost an AI call each time, so nobody gets to ask in a loop
+const asked = new Map<string, number[]>();
+const HOUR = 60 * 60 * 1000;
+
+// What the AI would like to know before it starts. Free, and never blocks building.
+export const getQuestions = async (req: Request, res: Response) => {
+    const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, MAX_PROMPT) : '';
+    if (!prompt) throw new HttpError(400, 'Describe the website you want first.');
+    const recent = (asked.get(req.userId!) || []).filter((time) => Date.now() - time < HOUR);
+    if (recent.length >= 30) throw new HttpError(429, 'That is a lot of questions for one hour. You can still build without them.');
+    asked.set(req.userId!, [...recent, Date.now()]);
+    res.json({ questions: await askQuestions(prompt), bestCost: tiers.best?.cost ?? null });
+};
+
 // Create a project and start generating it. Progress is read from /api/project/status/:projectId.
 export const createUserProject = async (req: Request, res: Response) => {
     const userId = req.userId!;
     const prompt = typeof req.body?.initial_prompt === 'string' ? req.body.initial_prompt.trim() : '';
     if (!prompt) throw new HttpError(400, 'Describe the website you want first.');
     if (prompt.length > MAX_PROMPT) throw new HttpError(400, `Keep the description under ${MAX_PROMPT} characters.`);
-    await assertCanStart(userId);
+    const quality: Quality = req.body?.quality === 'best' && tiers.best ? 'best' : 'standard';
+    await assertCanStart(userId, quality);
+    const request = describe(prompt, readDetails(req.body?.details), await pickPhotos(req, req.body?.photos));
 
     const project = await prisma.websiteProject.create({
         data: {
             name: prompt.length > 50 ? `${prompt.slice(0, 47)}...` : prompt,
-            initial_prompt: prompt,
+            initial_prompt: request.full,
             userId,
-            conversation: { create: { role: 'user', content: prompt } },
+            conversation: { create: { role: 'user', content: request.chat } },
         },
     });
-    startGeneration(project.id, userId, prompt);
+    startGeneration(project.id, userId, request.full, quality);
     res.json({ projectId: project.id });
 };
 

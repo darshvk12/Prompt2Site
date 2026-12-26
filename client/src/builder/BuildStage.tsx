@@ -27,7 +27,7 @@ interface BuildStageProps {
     onStop: () => void
 }
 
-const phases: Record<string, string> = { planning: 'Planning the design', writing: 'Weaving your site', editing: 'Weaving your site', finishing: 'Tying off the ends' }
+const phases: Record<string, string> = { planning: 'Planning the design', writing: 'Weaving your site', editing: 'Weaving your site', polishing: 'Checking every stitch', finishing: 'Tying off the ends' }
 
 // The cloth here is the site's own code: every token is a stitch in its color, so the
 // pattern grows exactly as fast as the page is written.
@@ -67,7 +67,7 @@ const BuildStage = ({ text, phase, onStop }: BuildStageProps) => {
         at.read = code.length
         texture.current.needsUpdate = true
         if (fresh) engine.current.pulse(0.8)
-        engine.current.target = now === 'finishing' || now === 'done' ? 1 : Math.min(0.96, 0.05 + at.row / ROWS)
+        engine.current.target = now === 'polishing' || now === 'finishing' || now === 'done' ? 1 : Math.min(0.96, 0.05 + at.row / ROWS)
     }, [])
 
     useEffect(() => {
@@ -104,7 +104,7 @@ const BuildStage = ({ text, phase, onStop }: BuildStageProps) => {
             <div className="absolute inset-x-3 bottom-3 flex flex-wrap items-center justify-between gap-4 rounded-xl bg-dye p-5 text-silk md:inset-x-auto md:right-5 md:bottom-5 md:gap-10">
                 <div role="status">
                     <p className="display text-2xl md:text-3xl">{phases[phase || 'planning']}</p>
-                    <p className="mt-2 font-semibold tabular-nums">{text ? `${text.length.toLocaleString()} characters written` : 'Choosing colors, type and sections'}</p>
+                    <p className="mt-2 font-semibold tabular-nums">{phase === 'polishing' ? 'A second look to fix and improve the page' : text ? `${text.length.toLocaleString()} characters written` : 'Choosing colors, type and sections'}</p>
                 </div>
                 <button className="btn btn-line" onClick={onStop}>Stop</button>
             </div>

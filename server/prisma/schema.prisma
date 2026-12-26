@@ -28,8 +28,19 @@ model User {
   sessions      Session[]
   accounts      Account[]
   transactions Transaction[]
+  photos       Photo[]
 
   @@map("user")
+}
+
+model Photo {
+  id        String   @id
+  type      String
+  data      Bytes
+  userId    String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model WebsiteProject {

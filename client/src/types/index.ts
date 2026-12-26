@@ -29,7 +29,7 @@ export interface Project extends ProjectSummary {
     versions: Version[]
 }
 
-export type Phase = 'planning' | 'writing' | 'editing' | 'finishing' | 'done' | 'failed'
+export type Phase = 'planning' | 'writing' | 'editing' | 'polishing' | 'finishing' | 'done' | 'failed'
 
 export interface JobStatus {
     id?: string

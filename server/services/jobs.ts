@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import prisma from '../lib/prisma';
-import { CREDIT_COST } from '../lib/env';
+import { tierFor, tiers, type Quality } from '../configs/openai';
 import { HttpError } from '../lib/http';
+import { photosIn } from './request';
 import { generateSite, Progress, reviseSite, writeBrief } from './ai';
 
-type Phase = 'planning' | 'writing' | 'editing' | 'finishing' | 'done' | 'failed';
+type Phase = 'planning' | 'writing' | 'editing' | 'polishing' | 'finishing' | 'done' | 'failed';
 
 interface Job {
     id: string;
@@ -16,6 +17,7 @@ interface Job {
     epoch: number;
     error: string;
     startedAt: number;
+    quality: Quality;
     abort: AbortController;
 }
 
@@ -25,15 +27,16 @@ const jobs = new Map<string, Job>();
 
 const isActive = (job?: Job) => Boolean(job && job.phase !== 'done' && job.phase !== 'failed');
 
-export const assertCanStart = async (userId: string) => {
+export const assertCanStart = async (userId: string, quality: Quality = 'standard') => {
+    const { cost } = tierFor(quality);
     for (const job of jobs.values()) {
         if (job.userId === userId && isActive(job)) {
             throw new HttpError(409, 'One of your sites is still being made. Wait for it to finish or stop it first.');
         }
     }
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { credits: true } });
-    if (!user || user.credits < CREDIT_COST) {
-        throw new HttpError(403, `You need ${CREDIT_COST} credits for this. Add credits to continue.`);
+    if (!user || user.credits < cost) {
+        throw new HttpError(403, `You need ${cost} credits for this. Add credits to continue.`);
     }
 };
 
@@ -64,10 +67,11 @@ export const cancelJob = (projectId: string, userId: string) => {
 const say = (projectId: string, content: string) =>
     prisma.conversation.create({ data: { role: 'assistant', content, projectId } });
 
-const run = (projectId: string, userId: string, kind: Job['kind'], work: (progress: Progress) => Promise<string>, description: string, reply: string) => {
+const run = (projectId: string, userId: string, kind: Job['kind'], work: (progress: Progress) => Promise<string>, description: string, reply: string, quality: Quality = 'standard') => {
+    const { cost } = tierFor(quality);
     const job: Job = {
         id: randomUUID(), userId, kind, phase: kind === 'create' ? 'planning' : 'editing',
-        text: '', epoch: 1, error: '', startedAt: Date.now(), abort: new AbortController(),
+        text: '', epoch: 1, error: '', startedAt: Date.now(), quality, abort: new AbortController(),
     };
     jobs.set(projectId, job);
 
@@ -85,9 +89,9 @@ const run = (projectId: string, userId: string, kind: Job['kind'], work: (progre
             job.phase = 'finishing';
             await prisma.$transaction(async (tx) => {
                 const paid = await tx.user.updateMany({
-                    where: { id: userId, credits: { gte: CREDIT_COST } },
+                    where: { id: userId, credits: { gte: cost } },
                     data: {
-                        credits: { decrement: CREDIT_COST },
+                        credits: { decrement: cost },
                         ...(kind === 'create' ? { totalCreation: { increment: 1 } } : {}),
                     },
                 });
@@ -112,13 +116,20 @@ const run = (projectId: string, userId: string, kind: Job['kind'], work: (progre
     })();
 };
 
-export const startGeneration = (projectId: string, userId: string, prompt: string) =>
+// A retry should aim for what was asked the first time
+export const lastQuality = (projectId: string): Quality => {
+    const quality = jobs.get(projectId)?.quality;
+    return quality === 'best' && tiers.best ? 'best' : 'standard';
+};
+
+export const startGeneration = (projectId: string, userId: string, prompt: string, quality: Quality = 'standard') =>
     run(projectId, userId, 'create', async (progress) => {
-        const { name, brief } = await writeBrief(prompt, progress.signal);
+        const tier = tierFor(quality);
+        const { name, brief, design } = await writeBrief(prompt, progress.signal, tier);
         if (name) await prisma.websiteProject.update({ where: { id: projectId }, data: { name } });
         if (brief) await say(projectId, brief);
-        return generateSite(prompt, brief, progress);
-    }, 'First version', 'Your site is ready. Click anything on the page to edit it, or tell me what to change.');
+        return generateSite({ prompt, brief, design, photos: photosIn(prompt), tier }, progress);
+    }, 'First version', 'Your site is ready. Click anything on the page to edit it, or tell me what to change.', quality);
 
 export const startRevision = (projectId: string, userId: string, html: string, request: string, target: string) =>
     run(projectId, userId, 'revise', (progress) => reviseSite(html, request, target, progress),

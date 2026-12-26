@@ -2,7 +2,8 @@ import { Request, Response } from 'express';
 import prisma from '../lib/prisma';
 import { HttpError } from '../lib/http';
 import { insertInHead, STORAGE_SHIM } from '../lib/html';
-import { assertCanStart, cancelJob, jobStatus, startGeneration, startRevision } from '../services/jobs';
+import { publicPart } from '../services/request';
+import { assertCanStart, cancelJob, jobStatus, lastQuality, startGeneration, startRevision } from '../services/jobs';
 
 const MAX_CODE = 2_000_000;
 
@@ -34,8 +35,9 @@ export const makeRevision = async (req: Request, res: Response) => {
 export const retryGeneration = async (req: Request, res: Response) => {
     const project = await ownProject(req);
     if (project.current_code) throw new HttpError(400, 'This site already exists.');
-    await assertCanStart(req.userId!);
-    startGeneration(project.id, req.userId!, project.initial_prompt);
+    const quality = lastQuality(project.id);
+    await assertCanStart(req.userId!, quality);
+    startGeneration(project.id, req.userId!, project.initial_prompt, quality);
     res.status(202).json({ message: 'Trying again' });
 };
 
@@ -106,7 +108,7 @@ export const getPublishedProjects = async (_req: Request, res: Response) => {
         take: 60,
         select: { id: true, name: true, initial_prompt: true, createdAt: true, user: { select: { name: true } } },
     });
-    res.json({ projects });
+    res.json({ projects: projects.map((project) => ({ ...project, initial_prompt: publicPart(project.initial_prompt) })) });
 };
 
 const publishedProject = async (projectId: string) => {
@@ -155,7 +157,7 @@ export const remixProject = async (req: Request, res: Response) => {
         const created = await tx.websiteProject.create({
             data: {
                 name: `${source.name.slice(0, 70)} (remix)`,
-                initial_prompt: source.initial_prompt,
+                initial_prompt: publicPart(source.initial_prompt),
                 current_code: code,
                 userId,
                 conversation: { create: { role: 'assistant', content: `This is your own copy of "${source.name}". Change anything you like.` } },
